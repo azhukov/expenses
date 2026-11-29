@@ -24,9 +24,12 @@ public sealed class MerchantTools(MerchantService merchants)
 
     [McpServerTool(Name = "search_merchants")]
     [Description("""
-        Searches merchants by name, tolerating accents and small misspellings. It also searches the
+        Searches merchants by name, tolerating accents and small misspellings, and by meaning, so a
+        kind of shop finds shops of that kind: "pharmacy" finds "Apoteka BENU". It also searches the
         verbatim merchant text kept on purchases, so a shop that never made it into the dictionary
-        is still findable by what the receipt said.
+        is still findable by what the receipt said; such a match carries the purchase instead of a
+        merchant. A score compares matches only within one answer, and a null score means a match by
+        spelling only: judge from the names which merchants the user meant.
         """)]
     public async Task<IReadOnlyList<MerchantMatchView>> SearchMerchants(
         [Description("Part of a merchant name, as the user remembers it.")] string term,

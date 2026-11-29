@@ -21,6 +21,25 @@ public sealed class CategoriesController : ControllerBase
             cancellationToken));
 
     /// <summary>Creates a user category with a new code.</summary>
+    /// <summary>
+    /// Finds the categories nearest a query by meaning and spelling, synonyms included. Scores compare
+    /// results only within one response.
+    /// </summary>
+    /// <remarks>
+    /// The query is nullable so that a blank one reaches the use case, which rejects it with the same
+    /// code as the MCP tool does, rather than failing model binding first.
+    /// </remarks>
+    [HttpGet("search")]
+    [EndpointName("SearchCategories")]
+    public async Task<ActionResult<IReadOnlyList<CategoryMatchView>>> Search(
+        [FromQuery] string? query,
+        [FromQuery] bool? includeInactive,
+        [FromServices] ExpenseSearchService search,
+        CancellationToken cancellationToken) => Ok(await search.SearchCategories(
+            query ?? string.Empty,
+            includeInactive ?? false,
+            cancellationToken));
+
     [HttpPost]
     [EndpointName("CreateCategory")]
     public async Task<ActionResult<CategoryView>> Create(

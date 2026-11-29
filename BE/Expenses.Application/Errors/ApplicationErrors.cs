@@ -83,6 +83,11 @@ public static class ApplicationErrors
     public const string ListingPageSizeInvalid = "listing.page_size_invalid";
     public const string ListingRangeInvalid = "listing.range_invalid";
 
+    public const string SearchQueryRequired = "search.query_required";
+    public const string SearchLimitInvalid = "search.limit_invalid";
+    public const string SearchRangeInvalid = "search.range_invalid";
+    public const string SearchTextsRequired = "search.texts_required";
+
     public const string ExtractionCandidatesNotFound = "extraction.candidates_not_found";
     public const string ExtractionNotAttempted = "extraction.not_attempted";
 }

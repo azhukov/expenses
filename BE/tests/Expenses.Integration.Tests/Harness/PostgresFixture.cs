@@ -16,7 +16,14 @@ public sealed class PostgresFixture : IAsyncLifetime
 {
     private const string DatabaseName = "expenses";
 
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:17-alpine")
+    /// <summary>
+    /// The PostgreSQL image every container in the suite runs: pgvector's build of the same major version
+    /// production runs, because semantic search needs the <c>vector</c> extension. 0.8.7 matches what
+    /// production offers.
+    /// </summary>
+    public const string Image = "pgvector/pgvector:0.8.7-pg17";
+
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder(Image)
         .WithDatabase("postgres")
         .WithUsername("expenses")
         .WithPassword("expenses")

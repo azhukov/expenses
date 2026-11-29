@@ -1,0 +1,39 @@
+{
+  "passages": [
+    "KAFA BARCAFFE 200G",
+    "NESCAFE GOLD 100G",
+    "ESPRESSO",
+    "JOG.IMLEK 1,5L",
+    "MLIJEKO 2.8% 1L",
+    "ČOKOLADA S KAFOM",
+    "ČOKOLADA MILKA 100G",
+    "HLJEB BIJELI 500G",
+    "PILEĆI FILE KG",
+    "SIR GAUDA KG",
+    "JAJA M 10/1",
+    "PIVO NIKŠIĆKO 0,5L",
+    "VODA RADA 1,5L",
+    "DETERDŽENT ARIEL 3L",
+    "TOALET PAPIR 10/1",
+    "BENZIN BMB 95",
+    "SMOKI 150G",
+    "NAPOLITANKE JAFFA",
+    "Apoteka BENU",
+    "MONTEFARM APOTEKA 12",
+    "VOLI TRADE DOO",
+    "IDEA PODGORICA",
+    "Dairy and eggs (Groceries): mlijeko, jogurt, sir, jaja, kajmak",
+    "Snacks and confectionery (Groceries): čokolada, keks, smoki, bombone, napolitanke",
+    "Pharmacy (Health): apoteka, lijek, vitamini"
+  ],
+  "queries": [
+    "coffee",
+    "milk",
+    "yoghurt",
+    "chocolate",
+    "pharmacy",
+    "fuel",
+    "kafa",
+    "jog.imlek"
+  ]
+}

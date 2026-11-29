@@ -1,10 +1,5 @@
 @Expenses.Api_HostAddress = http://localhost:5082
 
-GET {{Expenses.Api_HostAddress}}/weatherforecast/
-Accept: application/json
-
-###
-
 # The ledger as CSV (add-csv-export). Everything, one month, and an open-ended range.
 GET {{Expenses.Api_HostAddress}}/purchases/export
 Accept: text/csv
@@ -18,5 +13,32 @@ Accept: text/csv
 
 GET {{Expenses.Api_HostAddress}}/purchases/export?from=2026-10-15
 Accept: text/csv
+
+###
+
+# Search by meaning and spelling (add-semantic-expense-search). Groups for a query in a month, the
+# lines behind a chosen group, and the categories nearest a product word.
+GET {{Expenses.Api_HostAddress}}/expenses/search?query=coffee&from=2026-10-01&to=2026-10-31
+Accept: application/json
+
+###
+
+GET {{Expenses.Api_HostAddress}}/expenses/search?query=mlijeko&limit=5
+Accept: application/json
+
+###
+
+GET {{Expenses.Api_HostAddress}}/expenses/lines?texts=KAFA%20BARCAFFE%20200G&from=2026-10-01&to=2026-10-31
+Accept: application/json
+
+###
+
+GET {{Expenses.Api_HostAddress}}/categories/search?query=jogurt
+Accept: application/json
+
+###
+
+GET {{Expenses.Api_HostAddress}}/merchants/search?term=pharmacy
+Accept: application/json
 
 ###

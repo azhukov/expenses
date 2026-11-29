@@ -286,6 +286,9 @@ Configuration:
 | `TemporaryReceipts:RootPath` | `<app dir>/receipts-temp` | Where captures wait to be confirmed, distinct from the permanent receipt store. |
 | `TemporaryReceipts:Sweep:Interval` | `1.00:00:00` | How often the orphan-capture sweep runs. |
 | `TemporaryReceipts:Sweep:MaxAge` | `1.00:00:00` | How old an unconfirmed capture must be before the sweep removes it. |
+| `Embedding:ModelPath` | *(none; the images set `/opt/expenses/embedding`)* | Directory holding the files in `Expenses.Infrastructure/Embedding/MODEL.md`. Missing files mean search matches by spelling only — not a startup failure. |
+| `Embedding:Sweep:Enabled` | `false` (`true` in the API's `appsettings.json`) | Whether this host runs the embedding sweep. Only the API does, so one process writes vectors. |
+| `Embedding:Sweep:Interval` | `00:01:00` | How long after one embedding pass the next starts; the first runs at startup. |
 
 Extraction is synchronous now: a capture or a re-run runs the cascade directly in the request, so
 there is no queue and nothing to configure about draining one.

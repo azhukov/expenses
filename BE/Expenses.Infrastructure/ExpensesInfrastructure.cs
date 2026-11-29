@@ -1,10 +1,12 @@
 using Expenses.Application.Dtos;
 using Expenses.Application.Interfaces;
 using Expenses.Application.Services;
+using Expenses.Infrastructure.Embedding;
 using Expenses.Infrastructure.Extraction;
 using Expenses.Infrastructure.Persistence;
 using Expenses.Infrastructure.Persistence.Configurations;
 using Expenses.Infrastructure.Receipts;
+using Expenses.Infrastructure.Search;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -55,6 +57,9 @@ public static class ExpensesInfrastructure
         services.AddHealthChecks()
             .AddCheck<DatabaseHealthCheck>(
                 DatabaseHealthCheck.Name,
+                tags: [HealthTags.Ready])
+            .AddCheck<EmbeddingHealthCheck>(
+                EmbeddingHealthCheck.Name,
                 tags: [HealthTags.Ready]);
 
         // The receipt store is a directory, not a table: the bytes are files and the ledger holds
@@ -74,6 +79,20 @@ public static class ExpensesInfrastructure
         services.AddSingleton<IExtractionCandidateStore, InMemoryExtractionCandidateStore>();
 
         AddExtraction(services, configuration);
+
+        // In process, from files the image ships (D3, D4 of add-semantic-expense-search). A singleton:
+        // the model is loaded once and its session is safe to share. Without the files it reports
+        // itself unavailable, and search matches by spelling alone.
+        services.AddSingleton(Bind<EmbeddingOptions>(configuration, "Embedding"));
+        services.AddSingleton<IEmbedder, OnnxEmbedder>();
+        services.AddScoped<ISearchIndex, PostgresSearchIndex>();
+        services.AddScoped<ILedgerSearch, PostgresLedgerSearch>();
+
+        // Registered in every host but enabled by configuration in the API's alone, so this stays the
+        // one entry point both hosts call (D1) and still only one of them writes vectors (D5).
+        services.AddSingleton(Bind<EmbeddingSweepOptions>(configuration, "Embedding:Sweep"));
+        services.AddHostedService<EmbeddingSweep>();
+
         AddUseCases(services);
 
         return services;
@@ -164,6 +183,7 @@ public static class ExpensesInfrastructure
         services.AddScoped<CategoryService>();
         services.AddScoped<UnitService>();
         services.AddScoped<ReceiptService>();
+        services.AddScoped<ExpenseSearchService>();
     }
 
     private static TOptions Bind<TOptions>(IConfiguration configuration, string section)

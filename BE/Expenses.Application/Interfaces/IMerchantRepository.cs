@@ -32,6 +32,8 @@ public interface IMerchantRepository
 
 /// <summary>
 /// A search hit. <paramref name="Merchant"/> is null when the term matched only verbatim text on a
-/// purchase, which is a hit worth reporting rather than one to hide.
+/// purchase, which is a hit worth reporting rather than one to hide. <paramref name="Score"/> is the
+/// cosine similarity to the term, comparable only within one answer, and null where the text could
+/// not be compared by meaning (D7 of add-semantic-expense-search).
 /// </summary>
-public sealed record MerchantMatch(Merchant? Merchant, string MatchedText, long? PurchaseId = null);
+public sealed record MerchantMatch(Merchant? Merchant, string MatchedText, long? PurchaseId = null, double? Score = null);

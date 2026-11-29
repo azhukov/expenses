@@ -204,6 +204,17 @@ jobs:
 
       - run: dotnet restore BE/Expenses.sln
 
+      # The embedding model the suite loads (D9 of add-semantic-expense-search). The key is the fetch
+      # script, which is where the pinned revision and hashes live, so a new model is a new cache.
+      # The script runs either way: on a hit it only checks the hashes.
+      - name: Cache the embedding model
+        uses: actions/cache@v4
+        with:
+          path: BE/.cache/embedding-model
+          key: embedding-model-${{ hashFiles('BE/scripts/fetch-embedding-model.sh') }}
+      - name: Fetch the embedding model
+        run: bash BE/scripts/fetch-embedding-model.sh BE/.cache/embedding-model
+
       # A real PostgreSQL through Testcontainers (D17); the Docker daemon ubuntu-latest ships with
       # is enough, so no services: block is needed.
       - name: Integration tests

@@ -22,6 +22,7 @@ namespace Expenses.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "unaccent");
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "vector");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("Expenses.Domain.Entities.Category", b =>
@@ -54,6 +55,10 @@ namespace Expenses.Infrastructure.Persistence.Migrations
                     b.Property<long?>("ParentId")
                         .HasColumnType("bigint")
                         .HasColumnName("parent_id");
+
+                    b.Property<string>("Synonyms")
+                        .HasColumnType("text")
+                        .HasColumnName("synonyms");
 
                     b.HasKey("Id");
 

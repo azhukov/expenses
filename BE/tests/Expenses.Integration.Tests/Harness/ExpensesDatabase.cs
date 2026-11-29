@@ -29,6 +29,7 @@ public static class ExpensesDatabase
         var configuration = new Dictionary<string, string?>
         {
             [$"ConnectionStrings:{ExpensesInfrastructure.ConnectionName}"] = fixture.ConnectionString,
+            ["Embedding:ModelPath"] = EmbeddingModel.Directory,
         };
 
         foreach (var (key, value) in settings)

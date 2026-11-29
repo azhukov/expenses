@@ -17,6 +17,13 @@ COPY Expenses.Infrastructure/ Expenses.Infrastructure/
 COPY Expenses.Mcp/ Expenses.Mcp/
 RUN dotnet publish Expenses.Mcp/Expenses.Mcp.csproj -c Release -o /app --no-restore
 
+# The embedding model (D4 of add-semantic-expense-search), fetched and hash-checked by the same script
+# CI and the tests use. A stage of its own, keyed only on that script, so neither a source change nor
+# a restore downloads 120 MB again.
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS model
+COPY scripts/fetch-embedding-model.sh /fetch-embedding-model.sh
+RUN bash /fetch-embedding-model.sh /model
+
 # The Debian runtime image, not Alpine: InvariantGlobalization is off (Directory.Build.props) and
 # ICU root collation is the whole point of how the database is provisioned (D13).
 #
@@ -39,6 +46,11 @@ RUN mkdir -p /var/lib/expenses/receipts /var/lib/expenses/receipts-temp \
 
 WORKDIR /app
 COPY --from=build /app ./
+# Set here rather than in compose, so every environment the image runs in (compose, Railway) finds
+# the model without being told. Without the files the host still starts, with search by spelling
+# only.
+COPY --from=model /model /opt/expenses/embedding
+ENV Embedding__ModelPath=/opt/expenses/embedding
 USER $APP_UID
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "Expenses.Mcp.dll"]

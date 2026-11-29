@@ -1,8 +1,9 @@
 # Database schema
 
 PostgreSQL. Generated from `Expenses.Infrastructure/Persistence/Configurations` and
-`Migrations/` — currently through `20260902134836_SnakeCaseIdentifiers`. Update this file when a
-migration changes the shape.
+`Migrations/` — currently through `20261128120000_AddSearchKey`. Update this file when a
+migration changes the shape. `text_embeddings` is the one table not in the EF model (see
+[Semantic search](#semantic-search)).
 
 **Tables and columns are lower snake_case** (D23, reversed from an earlier PascalCase attempt), the
 PostgreSQL house style, so `purchases.occurred_at` is the `Purchase.OccurredAt` property with the
@@ -11,11 +12,13 @@ needs no quoting in hand-written SQL: `select occurred_at from purchases`. Index
 names were already lower snake_case behind their `ix_` / `ck_` / `FK_` prefixes and are unaffected —
 nothing writes them by hand except a migration.
 
-Six tables in two zones:
+Seven tables in three zones:
 
 - **Ledger** — `purchases`, `expenses`. What a person confirmed. A purchase carries its receipt
   reference and extraction state inline, in its own columns.
 - **Reference data** — `categories`, `units`, `unit_aliases`, `merchants`. Seeded, user-extensible, retired via `is_active` rather than deleted — except `unit_aliases`, whose rows are simply removed: an alias only affects later matching, never an expense already recorded.
+- **Search** — `text_embeddings`. Derived, never confirmed by anyone. Every row can be rebuilt from
+  the other two zones by the embedding sweep, so losing it costs a backfill, not data.
 
 There is no ingestion zone. Two things that used to be stored are not:
 
@@ -80,6 +83,7 @@ erDiagram
         bigint parent_id FK "null; restrict; two-level taxonomy"
         boolean is_system "seeded, cannot be deleted"
         boolean is_active
+        text synonyms "null; matching only, never displayed; set by seeding on every run"
     }
 
     units {
@@ -163,6 +167,38 @@ GIN indexes over `pg_trgm`:
 | `ix_expenses_description_trgm` | Finding a line item by a half-remembered product name. |
 | `ix_merchants_name_trgm` | Matching a printed receipt header to a known merchant. |
 | `ix_purchases_merchant_raw_trgm` | Searching purchases whose merchant was never resolved. |
+
+## Semantic search
+
+The `vector` extension (pgvector 0.8.7), and one table:
+
+| Column | Type | |
+| --- | --- | --- |
+| `text_key` | `text` | `search_key(text)` of the source text. PK part 1. |
+| `model` | `varchar(64)` | The embedder's identity: model, revision, quantisation, runtime. PK part 2. |
+| `embedding` | `vector(384)` | Unit length, so cosine similarity is a dot product. |
+| `embedded_at` | `timestamp with time zone` | When the sweep wrote it. Diagnostic only. |
+
+`ix_text_embeddings_embedding_hnsw` is HNSW over `vector_cosine_ops`, the measure the model was
+trained for.
+
+**`search_key(text)`** (migration `AddSearchKey`) is the one definition of a normalised text:
+`unaccent`, runs of whitespace collapsed to one space, trimmed, lower case. The sweep keys rows by it,
+and every search groups, joins and keys its query by it, so none of them can disagree (D2). It is
+`immutable` — it names the `public.unaccent` dictionary explicitly, where the one-argument
+`unaccent` depends on `search_path` and is only `stable` — so it could back an expression index if
+the ledger ever grows enough to need one. It is a function, not a table, so it is not in the ER
+diagram.
+
+The table has **no foreign keys, deliberately** (D1 of add-semantic-expense-search). One normalised
+text comes from any of four places: `expenses.description`, `merchants.name`,
+`purchases.merchant_raw`, and a category's document, `<name> (<parent name>): <synonyms>`. Each search
+joins from its own source by computing the same key. A row nothing refers to any more is inert, like
+an unreferenced receipt file. Rows for a model other than the current one are replaced by the sweep.
+
+It is **outside the EF model**, created by hand-written SQL in its migration. Npgsql maps `vector`
+only through a plugin every context would then need, and nothing reaches the table except SQL the
+sweep and the searches write. Writes pass `real[]`, which PostgreSQL casts to `vector` on assignment.
 
 ## Delete behaviour
 

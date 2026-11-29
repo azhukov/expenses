@@ -49,6 +49,8 @@ public sealed class McpAdapterTests(PostgresFixture postgres) : IAsyncLifetime
         Assert.Contains("remove_unit_alias", names);
         Assert.Contains("list_merchants", names);
         Assert.Contains("search_merchants", names);
+        Assert.Contains("search_expenses", names);
+        Assert.Contains("search_categories", names);
         Assert.Contains("get_extraction", names);
         Assert.Contains("rerun_extraction", names);
         Assert.Contains("confirm_capture", names);
@@ -60,6 +62,23 @@ public sealed class McpAdapterTests(PostgresFixture postgres) : IAsyncLifetime
             Assert.Equal(JsonValueKind.Object, tool.JsonSchema.ValueKind);
             Assert.True(tool.JsonSchema.TryGetProperty("properties", out _));
         });
+    }
+
+    /// <summary>
+    /// api-surface, "Tool descriptions guide the judgement": scores are relative, and which results
+    /// answer a question is the assistant's call, not a cutoff the backend made.
+    /// </summary>
+    [Fact]
+    public async Task Search_tool_descriptions_say_scores_compare_only_within_one_answer()
+    {
+        var tools = (await _mcp.Client.ListToolsAsync()).ToDictionary(tool => tool.Name);
+
+        foreach (string name in new[] { "search_expenses", "search_categories", "search_merchants" })
+        {
+            string description = tools[name].Description!;
+            Assert.Contains("only within one answer", description, StringComparison.Ordinal);
+            Assert.Contains("judge", description, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>

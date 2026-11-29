@@ -38,6 +38,12 @@ if [[ "${UNIT:-0}" != "1" ]] && ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
+# The integration suite embeds text with the real model (D9 of add-semantic-expense-search) and looks
+# for it in BE/.cache/embedding-model. Fetched once and hash-checked on every run, which is quick.
+if [[ "${UNIT:-0}" != "1" ]]; then
+  bash "$be/scripts/fetch-embedding-model.sh" "$be/.cache/embedding-model" || exit 1
+fi
+
 # Stale result folders would be picked up by the trx and coverage globs below.
 rm -rf "$results"
 mkdir -p "$results"

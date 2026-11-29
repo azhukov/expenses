@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Expenses.Application.Interfaces;
 using Expenses.Integration.Tests.Harness;
 
 namespace Expenses.Integration.Tests.Ledger;
@@ -9,7 +10,15 @@ namespace Expenses.Integration.Tests.Ledger;
 /// Scenarios from api-surface: "Both interfaces expose the same behaviour" — the same operation
 /// over either interface, the same validation outcome, and a duplicate guard that spans them.
 /// Two adapters over one Application layer is the whole design (D1); only running both proves it.
+/// Also "Searches are available over both interfaces": "Searching expenses over MCP", "Searching
+/// expenses over HTTP", "Retrieving lines over both interfaces", "Searching categories over both
+/// interfaces" and "A rejected search is rejected the same way".
 /// </summary>
+/// <remarks>
+/// Both hosts load the real model, so the searches compared are the hybrid ones, and the API's
+/// background sweep is off: a pass landing between the two calls would change the ranking under the
+/// comparison. The searches embed explicitly instead, through <see cref="ISearchIndex"/>.
+/// </remarks>
 [Collection(PostgresCollection.Name)]
 public sealed class CrossAdapterTests(PostgresFixture postgres) : IAsyncLifetime
 {
@@ -24,9 +33,10 @@ public sealed class CrossAdapterTests(PostgresFixture postgres) : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await postgres.Migrate();
-        _api = new ExpensesApi(postgres.ConnectionString);
+        (string, string)[] embedding = [("Embedding:ModelPath", EmbeddingModel.Directory), ("Embedding:Sweep:Enabled", "false")];
+        _api = new ExpensesApi(postgres.ConnectionString, embedding);
         _http = _api.CreateClient();
-        _mcp = await ExpensesMcp.Start(postgres.ConnectionString);
+        _mcp = await ExpensesMcp.Start(postgres.ConnectionString, embedding);
     }
 
     public async Task DisposeAsync()
@@ -187,6 +197,121 @@ public sealed class CrossAdapterTests(PostgresFixture postgres) : IAsyncLifetime
             Assert.Contains("PCS", message, StringComparison.Ordinal);
         }
     }
+
+    [Fact]
+    public async Task Searching_expenses_returns_the_same_groups_over_either_interface()
+    {
+        await GivenCoffeeInOctober();
+
+        var overHttp = await ExpensesApi.Read<JsonElement>(
+            await _http.GetAsync("/expenses/search?query=coffee&from=2037-10-01&to=2037-10-31"));
+        var overMcp = await CallMcp("search_expenses", new Dictionary<string, object?>
+        {
+            ["query"] = "coffee",
+            ["from"] = "2037-10-01",
+            ["to"] = "2037-10-31",
+        });
+
+        var groups = overMcp.GetProperty("groups");
+        var coffee = Assert.Single(groups.EnumerateArray(), group => group.GetProperty("description").GetString() == "KAFA BARCAFFE 200G");
+        Assert.Equal(2, coffee.GetProperty("lineCount").GetInt32());
+        Assert.Equal(6.40m, coffee.GetProperty("total").GetDecimal());
+        Assert.Equal(JsonValueKind.Number, coffee.GetProperty("score").ValueKind);
+        Assert.Equal(JsonValueKind.Array, coffee.GetProperty("categoryCodes").ValueKind);
+        Assert.Equal("2037-10-05", coffee.GetProperty("firstDate").GetString());
+        Assert.Equal("2037-10-12", coffee.GetProperty("lastDate").GetString());
+
+        Assert.Equal(Raw(overHttp), Raw(groups));
+    }
+
+    [Fact]
+    public async Task Retrieving_lines_returns_the_same_lines_over_either_interface()
+    {
+        await GivenCoffeeInOctober();
+
+        var overHttp = await ExpensesApi.Read<JsonElement>(
+            await _http.GetAsync("/expenses/lines?texts=KAFA%20BARCAFFE%20200G&from=2037-10-01&to=2037-10-31"));
+        var overMcp = await CallMcp("search_expenses", new Dictionary<string, object?>
+        {
+            ["texts"] = new[] { "KAFA BARCAFFE 200G" },
+            ["from"] = "2037-10-01",
+            ["to"] = "2037-10-31",
+        });
+
+        var lines = overMcp.GetProperty("lines");
+        Assert.Equal(2, lines.GetArrayLength());
+        Assert.All(lines.EnumerateArray(), line => Assert.True(line.GetProperty("purchaseId").GetInt64() > 0));
+        Assert.Equal(Raw(overHttp), Raw(lines));
+    }
+
+    [Fact]
+    public async Task Searching_categories_returns_the_same_categories_over_either_interface()
+    {
+        await Refresh();
+
+        var overHttp = await ExpensesApi.Read<JsonElement>(await _http.GetAsync("/categories/search?query=jogurt"));
+        var overMcp = await CallMcp("search_categories", new Dictionary<string, object?> { ["query"] = "jogurt" });
+
+        Assert.Contains(overMcp.EnumerateArray(), category => category.GetProperty("code").GetString() == "DAIRY");
+        Assert.Equal(Raw(overHttp), Raw(overMcp));
+    }
+
+    [Fact]
+    public async Task A_rejected_search_is_rejected_the_same_way_over_either_interface()
+    {
+        var overHttp = await _http.GetAsync("/expenses/search?query=%20%20");
+        var httpError = await ExpensesApi.Read<JsonElement>(overHttp);
+
+        var overMcp = await _mcp.Client.CallToolAsync("search_expenses", new Dictionary<string, object?> { ["query"] = "  " });
+        string mcpMessage = string.Join(
+            " ",
+            overMcp.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(block => block.Text));
+
+        Assert.Equal(HttpStatusCode.BadRequest, overHttp.StatusCode);
+        Assert.True(overMcp.IsError);
+        Assert.Equal("search.query_required", httpError.GetProperty("code").GetString());
+        Assert.Contains("search.query_required", mcpMessage, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Each item's values, not its text: the two hosts serialise with different settings, so one omits
+    /// a null property the other writes, and one escapes an accented letter the other does not.
+    /// </summary>
+    private static string[] Raw(JsonElement array) => [.. array.EnumerateArray().Select(Canonical)];
+
+    private static string Canonical(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.Object => "{" + string.Join(",", element.EnumerateObject()
+            .Where(property => property.Value.ValueKind != JsonValueKind.Null)
+            .OrderBy(property => property.Name, StringComparer.Ordinal)
+            .Select(property => $"{property.Name}:{Canonical(property.Value)}")) + "}",
+        JsonValueKind.Array => "[" + string.Join(",", element.EnumerateArray().Select(Canonical)) + "]",
+        JsonValueKind.String => JsonSerializer.Serialize(element.GetString()),
+        _ => element.GetRawText(),
+    };
+
+    /// <summary>
+    /// Two October lines on purchases of their own, in a month no other test records in, and a
+    /// September one the range must leave out. Fixed instants, so a second test arranging the same
+    /// lines meets the duplicate guard (D4) rather than doubling them.
+    /// </summary>
+    private async Task GivenCoffeeInOctober()
+    {
+        foreach (var occurredAt in new[] { "2037-09-28T09:00:00", "2037-10-05T09:00:00", "2037-10-12T09:00:00" })
+        {
+            var response = await _http.PostAsJsonAsync("/purchases", new
+            {
+                occurredAt,
+                amount = 3.20m,
+                expenses = new[] { new { description = "KAFA BARCAFFE 200G", amount = 3.20m, unitCode = "PCS", categoryCode = "BEVERAGES" } },
+            });
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        }
+
+        await Refresh();
+    }
+
+    private Task Refresh() => _api.Resolve<ISearchIndex>().Refresh();
 
     private async Task<JsonElement> CallMcp(string tool, IReadOnlyDictionary<string, object?> arguments)
     {

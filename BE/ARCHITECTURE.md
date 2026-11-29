@@ -56,6 +56,8 @@ so a `ProjectReference` or `PackageReference` that breaks a ring fails the build
      │  Receipts/       ReceiptFileStore (permanent, content-addressed) │
      │                  TemporaryReceiptFileStore (GUID-keyed, staging) │
      │                  OrphanCaptureSweep (daily hosted job)           │
+     │  Embedding/      OnnxEmbedder (in-process multilingual-e5-small) │
+     │  Search/         PostgresSearchIndex, EmbeddingSweep (API only)  │
      │  Extraction/     InMemoryExtractionCandidateStore (transient)    │
      │                  FiscalCodeDecoder, PlaceholderReceiptExtractor  │
      │                  Steps: FiscalStep, VisionStep                   │
@@ -135,9 +137,17 @@ restart loses the suggestion and keeps every confirmed line and the extraction s
 purchase. Reading reports that absence rather than an empty extraction, and never re-runs the
 cascade on its own.
 
-The one background job left is `OrphanCaptureSweep`: once a day it deletes temporary captures nobody
+One background job is `OrphanCaptureSweep`: once a day it deletes temporary captures nobody
 confirmed within a day. It has no queue-shaped complexity — no per-item retry, no ordering — because
-"old enough" is the only thing it ever decides. See [README.md](README.md) for the cascade's
+"old enough" is the only thing it ever decides.
+
+The other is `EmbeddingSweep` (add-semantic-expense-search, D5). At startup and then every
+`Embedding:Sweep:Interval` it embeds each normalised text — expense descriptions, merchant names,
+`merchant_raw` and category documents — that has no row in `text_embeddings` for the current
+`IEmbedder.Model`, then deletes rows for any other model. "Missing for the current model" is its only
+decision, so a backfill, a model swap and a pass cut short are one case. It runs in the API alone,
+because only the API's configuration sets `Embedding:Sweep:Enabled`, just as only the API migrates
+(D15). Recording a purchase never touches it: a line not yet embedded is still found by spelling. See [README.md](README.md) for the cascade's
 configuration keys and what the placeholder extractor does.
 
 ## What the shape buys

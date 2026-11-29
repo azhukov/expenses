@@ -13,7 +13,9 @@ namespace Expenses.Integration.Tests.Persistence;
 /// Scenarios from reference-data: "Dictionaries are seeded and the seed is repeatable" — first run,
 /// repeated seeding, user changes survive, user-created entries survive — and "Merchants are a
 /// dictionary learned during ingestion": the merchant dictionary is empty after seeding while
-/// categories and units are not (D15, D18).
+/// categories and units are not (D15, D18). And from "Categories carry synonyms used for matching"
+/// (add-semantic-expense-search): seeded categories have synonyms, reseeding keeps them, and a
+/// database seeded before synonyms existed gains them.
 ///
 /// Each test runs against a database of its own, because "the first run against an empty database"
 /// cannot be observed on one the rest of the suite has already seeded.
@@ -85,6 +87,64 @@ public sealed class SeedingTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task Seeded_categories_have_synonyms()
+    {
+        await using var services = await Seeded("seed_synonyms");
+
+        var synonyms = await Synonyms(services);
+
+        Assert.Contains("mlijeko", synonyms["DAIRY"], StringComparison.Ordinal);
+        Assert.All(synonyms, entry => Assert.False(string.IsNullOrWhiteSpace(entry.Value), $"{entry.Key} has no synonyms"));
+    }
+
+    [Fact]
+    public async Task Reseeding_keeps_the_synonyms()
+    {
+        await using var services = await Seeded("seed_synonyms_repeated");
+        var first = await Synonyms(services);
+
+        await Migrate(services);
+
+        Assert.Equal(first, await Synonyms(services));
+    }
+
+    [Fact]
+    public async Task Reseeding_gives_synonyms_to_system_categories_seeded_before_they_existed()
+    {
+        await using var services = await Seeded("seed_synonyms_upgrade");
+        var expected = await Synonyms(services);
+
+        // A database seeded before this change: every category is there, none has synonyms.
+        using (var scope = services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ExpensesDbContext>().Database
+                .ExecuteSqlRawAsync("update categories set synonyms = null");
+        }
+
+        await Migrate(services);
+
+        Assert.Equal(expected, await Synonyms(services));
+    }
+
+    [Fact]
+    public async Task User_created_categories_are_given_no_synonyms_by_seeding()
+    {
+        await using var services = await Seeded("seed_synonyms_user");
+
+        using (var scope = services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ICategoryRepository>().Add(Category.Create("MY_OWN", "Something of my own"));
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChanges();
+        }
+
+        await Migrate(services);
+
+        using var reading = services.CreateScope();
+        var mine = await reading.ServiceProvider.GetRequiredService<ICategoryRepository>().FindByCode("MY_OWN");
+        Assert.Null(mine!.Synonyms);
+    }
+
+    [Fact]
     public async Task Merchants_are_not_seeded()
     {
         await using var services = await Seeded("seed_no_merchants");
@@ -119,6 +179,16 @@ public sealed class SeedingTests(PostgresFixture postgres)
     /// <summary>Migrating is what runs seeding, in development and in the suite alike (D15).</summary>
     private static Task Migrate(IServiceProvider services)
         => services.PrepareExpensesDatabase(applyMigrations: true);
+
+    private static async Task<Dictionary<string, string?>> Synonyms(IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ExpensesDbContext>();
+
+        return await context.Categories.AsNoTracking()
+            .Where(category => category.IsSystem)
+            .ToDictionaryAsync(category => category.Code, category => category.Synonyms);
+    }
 
     private static async Task<List<string>> Codes(IServiceProvider services)
     {

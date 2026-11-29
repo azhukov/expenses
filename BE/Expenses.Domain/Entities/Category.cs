@@ -34,6 +34,12 @@ public sealed class Category
 
     public bool IsActive { get; private set; }
 
+    /// <summary>
+    /// Words in the language receipts are printed in, used only to match a search to this category
+    /// and never displayed. Seeded categories carry them; null means none.
+    /// </summary>
+    public string? Synonyms { get; private set; }
+
     public static Category Create(string code, string name, Category? parent = null, bool isSystem = false)
     {
         if (string.IsNullOrWhiteSpace(code))
@@ -87,6 +93,9 @@ public sealed class Category
         ParentId = parent?.Id;
         parent?._children.Add(this);
     }
+
+    public void SetSynonyms(string? synonyms)
+        => Synonyms = string.IsNullOrWhiteSpace(synonyms) ? null : synonyms.Trim();
 
     public void Deactivate() => IsActive = false;
 

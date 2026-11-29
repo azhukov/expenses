@@ -20,6 +20,26 @@ public sealed class CategoryTests
     }
 
     [Fact]
+    public void A_new_category_has_no_synonyms()
+    {
+        var mine = Category.Create("MY_OWN", "Something of my own");
+
+        Assert.Null(mine.Synonyms);
+    }
+
+    [Fact]
+    public void Synonyms_are_trimmed_and_blank_means_none()
+    {
+        var dairy = Category.Create("DAIRY", "Dairy and eggs");
+
+        dairy.SetSynonyms("  mlijeko, jogurt  ");
+        Assert.Equal("mlijeko, jogurt", dairy.Synonyms);
+
+        dairy.SetSynonyms("   ");
+        Assert.Null(dairy.Synonyms);
+    }
+
+    [Fact]
     public void Renaming_does_not_change_the_code()
     {
         var groceries = Category.Create("GROCERIES", "Groceries");

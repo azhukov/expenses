@@ -25,7 +25,8 @@ name: expenses-e2e
 
 services:
   postgres:
-    image: postgres:17-alpine
+    # Same image as docker-compose.yml: semantic search needs the `vector` extension.
+    image: pgvector/pgvector:0.8.7-pg17
     environment:
       POSTGRES_USER: expenses
       POSTGRES_PASSWORD: expenses

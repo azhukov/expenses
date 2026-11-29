@@ -33,6 +33,13 @@ public sealed class ExpensesDbContext(DbContextOptions<ExpensesDbContext> option
         modelBuilder.HasPostgresExtension("unaccent");
         modelBuilder.HasPostgresExtension("pg_trgm");
 
+        // Search by meaning stores one vector per normalised text in text_embeddings
+        // (add-semantic-expense-search D1). That table is deliberately outside this model: Npgsql maps
+        // a vector column only through a plugin every context would then need, and nothing reads or
+        // writes it except SQL that the sweep and the searches issue themselves. The migration that
+        // adds it creates it by hand.
+        modelBuilder.HasPostgresExtension("vector");
+
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ExpensesDbContext).Assembly);
     }
 }

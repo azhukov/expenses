@@ -26,6 +26,8 @@
   <ItemGroup>
     <!-- A real photographed thermal receipt: the input the decoder was measured against (D20). -->
     <Content Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Token ids and vectors from the Python reference: what the in-process embedder must reproduce (D9). -->
+    <Content Include="Embedding/reference-vectors.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

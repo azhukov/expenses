@@ -91,7 +91,7 @@ reference the code. Units are fixed, so there is deliberately no `create_unit`
 | Tool | Arguments | Returns |
 | --- | --- | --- |
 | `list_merchants` | `includeInactive` | id, name, tax id, parent, `isActive` |
-| `search_merchants` | `term` | matches, each with the merchant (or null) and the text that matched |
+| `search_merchants` | `term` | matches, each with the merchant (or null), the text that matched and a `score` |
 | `rename_merchant` | `id`, `name` | the renamed merchant |
 | `set_merchant_parent` | `id`, `parentId?` | the merchant, re-parented or detached |
 | `deactivate_merchant` | `id` | the retired merchant |
@@ -100,8 +100,32 @@ Merchants are **learned, not seeded**: one appears the first time a purchase nam
 tolerates accents and small misspellings, and also searches the verbatim merchant text kept on
 purchases — so a hit can come back with `merchant: null` and a `purchaseId`, which is exactly the
 shop that never made it into the dictionary and exactly the one a user searches for (D14).
-`set_merchant_parent` records that a branch belongs to a chain, so reporting can roll a branch's
-spending up.
+Search also matches by meaning, so "pharmacy" finds "Apoteka BENU"; spelling and meaning matches
+are ranked in one list. `set_merchant_parent` records that a branch belongs to a chain, so
+reporting can roll a branch's spending up.
+
+### Search
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `search_expenses` | `query`, `from?`, `to?`, `limit?` (1–100, default 20) | `groups`: description (most frequent spelling), `score`, `matchedText`, `lineCount`, `total`, `categoryCodes`, `firstDate`, `lastDate` |
+| `search_expenses` | `texts[]`, `from?`, `to?` | `lines`: purchase id, occurrence, merchant, description, amount, quantity, unit code, category code |
+| `search_categories` | `query`, `includeInactive` | code, name, parent code, `score`, at most 10 |
+
+Search matches **by meaning and by spelling at once** (add-semantic-expense-search): "coffee" finds
+`KAFA BARCAFFE 200G`, and `jog.imlek` still finds `JOG.IMLEK 1,5L`. Lines with the same description,
+ignoring case, accents and spacing, are one group, and the date range filters lines *before*
+grouping, so a group's count and total are the range's. Most spend questions are answered by the
+totals; `texts` fetches the lines behind the groups the assistant chose.
+
+Results are ranked candidates with **no relevance cutoff**. A `score` is cosine similarity and
+compares results only within one answer; `null` means a match by spelling alone — the model is not
+loaded, or the background sweep has not reached a new line yet. The tool descriptions tell the
+assistant to judge relevance from the text. Without the model every search still answers, by
+spelling, and `/health/ready` reports meaning search as `Degraded`.
+
+Errors: `search.query_required`, `search.limit_invalid`, `search.range_invalid`,
+`search.texts_required`.
 
 ### Receipt extraction
 

@@ -36,6 +36,7 @@ public static class ExpensesMcpServer
             .WithTools<PurchaseTools>()
             .WithTools<ReferenceDataTools>()
             .WithTools<MerchantTools>()
+            .WithTools<SearchTools>()
             .WithTools<ExtractionTools>()
 
             // One place translates a use-case failure into a tool error, so no tool handler

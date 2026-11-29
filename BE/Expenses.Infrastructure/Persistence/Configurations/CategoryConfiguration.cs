@@ -35,6 +35,11 @@ internal sealed class CategoryConfiguration : IEntityTypeConfiguration<Category>
         builder.Property(category => category.IsSystem).HasColumnName("is_system");
         builder.Property(category => category.IsActive).HasColumnName("is_active");
 
+        // For matching only (add-semantic-expense-search D6): no view or DTO carries it.
+        builder.Property(category => category.Synonyms)
+            .HasColumnName("synonyms")
+            .HasColumnType("text");
+
         builder.HasIndex(category => category.Code)
             .HasDatabaseName("ix_categories_code")
             .IsUnique();

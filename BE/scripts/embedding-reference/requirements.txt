@@ -1,0 +1,9 @@
+# The reference toolchain, pinned so that the committed fixture can be reproduced exactly.
+# torch comes from the CPU index: pip install --index-url https://download.pytorch.org/whl/cpu torch==2.14.1
+torch==2.14.1
+transformers==4.57.6
+tokenizers==0.22.2
+sentence-transformers==5.7.0
+sentencepiece==0.2.3
+onnxruntime==1.32.0
+numpy==2.2.6

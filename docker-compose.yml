@@ -20,7 +20,10 @@ services:
   # Scripts in docker-entrypoint-initdb.d run once, on an empty data directory. If the volume already
   # exists, remove it (`docker compose down -v`) before changing provisioning.
   postgres:
-    image: postgres:17-alpine
+    # pgvector's image rather than the stock one, because semantic search needs the `vector` extension
+    # (add-semantic-expense-search). 0.8.7 is what production offers. It is Debian-based where the
+    # stock image was Alpine, and the provisioning script runs on it unchanged.
+    image: pgvector/pgvector:0.8.7-pg17
     container_name: expenses-postgres
     environment:
       POSTGRES_USER: expenses
