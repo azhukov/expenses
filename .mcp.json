@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "expenses": {
+    "expenses-prod": {
       "type": "http",
-      "url": "http://localhost:5083"
+      "url": "https://expenses-production-cdf99c9c.up.railway.app"
     }
   }
 }

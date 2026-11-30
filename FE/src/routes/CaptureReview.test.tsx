@@ -14,6 +14,7 @@ vi.mock('../api/queries', async importActual => ({
     data: [
       { id: 5, code: 'kg', name: 'Kilogram', symbol: 'kg' },
       { id: 1, code: 'PCS', name: 'Piece', symbol: 'pcs' },
+      { id: 4, code: 'KG', name: 'Kilo', symbol: 'kg' },
     ],
   }),
 }))
@@ -391,5 +392,46 @@ describe('An inferred unit is shown as a guess', () => {
     await userEvent.selectOptions(within(line()).getByLabelText(/unit/i), 'PCS')
 
     expect(within(line()).queryByText(/guessed from the quantity/i)).not.toBeInTheDocument()
+  })
+})
+
+/** Scenarios from browser-client, "A line entered by hand is given a unit from its quantity". */
+describe('A line entered by hand is given a unit from its quantity', () => {
+  async function added() {
+    show()
+    await userEvent.click(screen.getByRole('button', { name: /add a line/i }))
+
+    return within(screen.getAllByTestId('line')[1])
+  }
+
+  it.each([
+    ['2', 'PCS'],
+    ['0.482', 'KG'],
+  ])('gives an added line of %s the unit %s, marked as a guess', async (quantity, unit) => {
+    const entered = await added()
+
+    await userEvent.type(entered.getByLabelText(/quantity/i), quantity)
+    await userEvent.tab()
+
+    expect(entered.getByLabelText('Unit')).toHaveValue(unit)
+    expect(entered.getByText(/guessed from the quantity/i)).toBeInTheDocument()
+  })
+
+  it('guesses nothing while the quantity is still being typed', async () => {
+    const entered = await added()
+
+    await userEvent.type(entered.getByLabelText(/quantity/i), '0')
+
+    expect(entered.getByLabelText('Unit')).toHaveValue('')
+  })
+
+  it('gives a failed capture its unit on the empty line', async () => {
+    show(captured({ result: null, state: 'Failed', failureReason: 'The image could not be read.' }))
+
+    await userEvent.type(within(line()).getByLabelText(/quantity/i), '1')
+    await userEvent.tab()
+
+    expect(within(line()).getByLabelText('Unit')).toHaveValue('PCS')
+    expect(within(line()).getByText(/guessed from the quantity/i)).toBeInTheDocument()
   })
 })

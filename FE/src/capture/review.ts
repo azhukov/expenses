@@ -29,6 +29,12 @@ export interface EditableLine {
    * editing the quantity does not guess again, since the mark stays on screen to prompt a look.
    */
   unitInferred: boolean
+  /**
+   * The unit may still be guessed from the quantity on this screen: the line was entered by hand and
+   * no one has given it a unit yet. An empty `unitCode` cannot say that, since the user may have
+   * cleared it or extraction left it so (fix-review-unit-defaults, D5). Never sent.
+   */
+  unitGuessable: boolean
 }
 
 export function asText(value: number | null | undefined): string {
@@ -57,6 +63,7 @@ export function emptyLine(key: number): EditableLine {
     listUnitPrice: null,
     discountAmount: null,
     unitInferred: false,
+    unitGuessable: true,
   }
 }
 
@@ -78,6 +85,7 @@ export function lineOf(
     listUnitPrice: candidate.listUnitPrice,
     discountAmount: candidate.discountAmount,
     unitInferred: candidate.unitInferred,
+    unitGuessable: false,
   }
 }
 
@@ -91,8 +99,25 @@ export function withChange(
   value: string,
 ): EditableLine {
   return field === 'unitCode'
-    ? { ...line, unitCode: value, unitInferred: false }
+    ? { ...line, unitCode: value, unitInferred: false, unitGuessable: false }
     : { ...line, [field]: value }
+}
+
+/**
+ * A hand-entered line with its unit guessed from its quantity, once: pieces for a whole number,
+ * kilograms otherwise. Extraction's lines are guessed by the ledger, by the same rule, and never
+ * here. For when the quantity is left rather than typed, since 0.482 begins as a whole "0".
+ */
+export function withGuessedUnit(line: EditableLine, unitCodes: string[]): EditableLine {
+  if (!line.unitGuessable || numberProblem(line.quantity, 'A quantity') !== undefined) {
+    return line
+  }
+
+  const unitCode = Number.isInteger(Number(line.quantity)) ? PIECE : KILOGRAM
+
+  return unitCodes.includes(unitCode)
+    ? { ...line, unitCode, unitInferred: true, unitGuessable: false }
+    : line
 }
 
 /** The date the receipt itself established, where a fiscal code decoded one. */
@@ -208,6 +233,9 @@ const DESCRIPTION_MAX_LENGTH = 200
 
 /** The code of the one unit that is only ever counted whole. Codes are stable identity (D8). */
 const PIECE = 'PCS'
+
+/** The code of the unit a fractional quantity is guessed to be in. */
+const KILOGRAM = 'KG'
 
 /** The fields of a line the screen can refuse, and what is wrong with each. */
 export type LineErrors = Partial<Record<'description' | 'amount' | 'quantity' | 'unitCode', string>>

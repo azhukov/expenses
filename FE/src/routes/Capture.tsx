@@ -3,6 +3,7 @@ import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'reac
 import { useNavigate } from 'react-router'
 
 import { LedgerError } from '../api/client'
+import { useCategories, useUnits } from '../api/queries'
 import type { CaptureResult, FiscalPortalRequest } from '../api/types'
 import {
   captureFiscal,
@@ -59,6 +60,11 @@ export function Capture() {
   const [result, setResult] = useState<CaptureResult | null>(null)
   const [rejection, setRejection] = useState<string | null>(null)
   const [isConfirming, setIsConfirming] = useState(false)
+
+  // Observed rather than used: the review needs both, so they are read while the user scans and
+  // kept for as long as that takes. A failure is the review's to report, never scanning's (D4).
+  useCategories()
+  useUnits()
 
   const client = useQueryClient()
   const navigate = useNavigate()

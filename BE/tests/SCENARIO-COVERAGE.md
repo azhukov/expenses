@@ -252,3 +252,24 @@ where the application tests needed it.
 At the end of the change: `Expenses.Domain.Tests` 102 passed; `Expenses.Application.Tests` 314
 passed; `Expenses.Integration.Tests` 306 passed and 1 skipped (`ClaudeVisionGoldenPathTests`,
 manual only); the FE suite 310 passed in 19 files.
+
+## Scenarios added by `fix-review-unit-defaults`
+
+The review screen waits for the units and categories before it presents a capture's lines, and
+offers a retry where they cannot be read. A line entered by hand is given a unit from its quantity
+when the quantity is left, once. The client only; nothing in the ledger changes.
+
+| Scenario | Where |
+| --- | --- |
+| browser-client: "Units arrive after the capture", "Categories arrive after the capture", "Reading starts before the capture", "Units and categories are already read", "A later refresh does not discard edits" | `FE/src/routes/CaptureReview.loading.test.tsx` |
+| browser-client: "The units cannot be read", "The categories cannot be read", "Trying again succeeds", "A failed refresh keeps the review" | `FE/src/routes/CaptureReview.loading.test.tsx` |
+| browser-client: "A whole quantity entered by hand", "A fractional quantity entered by hand", "A blank or invalid quantity is not guessed from", "A unit chosen first is kept", "Editing the quantity again does not re-guess", "A cleared unit is not restored", "A proposed line is never guessed on this screen", "The unit to guess is not active" | `FE/src/capture/review.test.ts` |
+| browser-client: "A whole quantity entered by hand", "A fractional quantity entered by hand" (on screen), "Nothing is guessed while typing", "A failed capture's empty line" | `FE/src/routes/CaptureReview.test.tsx` |
+
+Some of these tests passed on their first run because they guard behaviour that already existed:
+"Units and categories are already read", "A later refresh does not discard edits" and "A failed
+refresh keeps the review" (the form held these before the gate did), that a retry does not capture
+again, "Nothing is guessed while typing", and the scenarios in which no unit is guessed or a chosen
+one is kept.
+
+At the end of the change: the FE suite 336 passed in 20 files.

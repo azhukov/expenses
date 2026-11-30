@@ -12,6 +12,7 @@ import {
   unseenWarnings,
   validate,
   withChange,
+  withGuessedUnit,
 } from './review'
 
 /**
@@ -351,5 +352,94 @@ describe('Pieces need a whole quantity', () => {
     const errors = validate(edits({ lines: [line({ unitCode: 'PACK', quantity: '0.5' })] }))
 
     expect(isValid(errors)).toBe(true)
+  })
+})
+
+/**
+ * Scenarios from browser-client, "A line entered by hand is given a unit from its quantity", as far
+ * as they are decidable without rendering.
+ */
+describe('A line entered by hand is given a unit from its quantity', () => {
+  const active = ['KG', 'L', 'PCS']
+
+  function added(quantity: string): EditableLine {
+    return withChange(emptyLine(1), 'quantity', quantity)
+  }
+
+  it('guesses pieces from a whole quantity', () => {
+    expect(withGuessedUnit(added('2'), active)).toMatchObject({
+      unitCode: 'PCS',
+      unitInferred: true,
+    })
+  })
+
+  it('guesses kilograms from a fractional quantity', () => {
+    expect(withGuessedUnit(added('0.482'), active)).toMatchObject({
+      unitCode: 'KG',
+      unitInferred: true,
+    })
+  })
+
+  it.each(['', '  ', '-1', 'two'])('guesses nothing from the quantity "%s"', quantity => {
+    expect(withGuessedUnit(added(quantity), active)).toMatchObject({
+      unitCode: '',
+      unitInferred: false,
+    })
+  })
+
+  it('still guesses once a valid quantity follows an invalid one', () => {
+    const left = withGuessedUnit(added('-1'), active)
+
+    expect(withGuessedUnit(withChange(left, 'quantity', '1'), active).unitCode).toBe('PCS')
+  })
+
+  it('keeps a unit chosen first', () => {
+    const chosen = withChange(withChange(emptyLine(1), 'unitCode', 'L'), 'quantity', '2')
+
+    expect(withGuessedUnit(chosen, active)).toMatchObject({ unitCode: 'L', unitInferred: false })
+  })
+
+  it('does not guess again when the quantity is edited', () => {
+    const guessed = withGuessedUnit(added('1'), active)
+    const edited = withGuessedUnit(withChange(guessed, 'quantity', '0.482'), active)
+
+    expect(edited).toMatchObject({ unitCode: 'PCS', unitInferred: true })
+  })
+
+  it('does not restore a unit the user cleared', () => {
+    const cleared = withChange(withGuessedUnit(added('1'), active), 'unitCode', '')
+
+    expect(withGuessedUnit(cleared, active)).toMatchObject({ unitCode: '', unitInferred: false })
+  })
+
+  it('never guesses for a line extraction proposed', () => {
+    const proposed = lineOf(
+      {
+        lineNumber: 1,
+        description: 'Deposit',
+        amount: 0.2,
+        quantity: 1,
+        unitPrice: null,
+        listUnitPrice: null,
+        discountAmount: null,
+        taxRatePercent: null,
+        categoryRaw: null,
+        unitRaw: null,
+        categoryId: null,
+        unitId: null,
+        provenance: {},
+        reportedConfidence: {},
+        unitInferred: false,
+      },
+      () => '',
+      () => '',
+    )
+
+    expect(withGuessedUnit(proposed, active).unitCode).toBe('')
+  })
+
+  it('guesses nothing where the unit is not active', () => {
+    expect(withGuessedUnit(added('2'), ['KG', 'L']).unitCode).toBe('')
+    expect(withGuessedUnit(added('0.482'), ['L', 'PCS']).unitCode).toBe('')
   })
 })
