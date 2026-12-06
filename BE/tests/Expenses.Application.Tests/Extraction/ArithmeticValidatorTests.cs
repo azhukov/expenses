@@ -93,6 +93,41 @@ public sealed class ArithmeticValidatorTests
         Assert.Equal(3.99m, check.Values["amount"]);
     }
 
+    /// <summary>
+    /// IDEA Budva Rozino, 2 Dec 2026: 0.626 kg × 4.99 lists 3.1237, less 20.0401% pays 2.4977.
+    /// In cents that is 3.12 less 0.63 against 2.50, a cent apart from an exact reading.
+    /// </summary>
+    [Fact]
+    public void A_weighed_line_may_be_a_cent_apart_from_rounding()
+    {
+        var report = ArithmeticValidator.Validate(new ExtractionArithmetic(
+            [new ExtractedLineAmounts(1, 2.50m, ListPrice: 3.12m, Discount: 0.63m, Quantity: 0.626m)],
+            Total: 2.50m));
+
+        Assert.Equal(CheckOutcome.Passed, Check(report, ArithmeticChecks.LineDiscount).Outcome);
+    }
+
+    [Fact]
+    public void A_weighed_line_two_cents_apart_is_a_misreading()
+    {
+        var report = ArithmeticValidator.Validate(new ExtractionArithmetic(
+            [new ExtractedLineAmounts(1, 2.50m, ListPrice: 3.12m, Discount: 0.64m, Quantity: 0.626m)],
+            Total: 2.50m));
+
+        Assert.Equal(CheckOutcome.Failed, Check(report, ArithmeticChecks.LineDiscount).Outcome);
+    }
+
+    /// <summary>Whole units print their money in cents, so there is no rounding to allow for.</summary>
+    [Fact]
+    public void A_line_in_whole_units_is_checked_to_the_cent()
+    {
+        var report = ArithmeticValidator.Validate(new ExtractionArithmetic(
+            [new ExtractedLineAmounts(1, 2.50m, ListPrice: 3.12m, Discount: 0.63m, Quantity: 2m)],
+            Total: 2.50m));
+
+        Assert.Equal(CheckOutcome.Failed, Check(report, ArithmeticChecks.LineDiscount).Outcome);
+    }
+
     [Fact]
     public void Tax_is_checked_against_the_total()
     {

@@ -297,6 +297,56 @@ public sealed class ClaudeVisionExtractorTests(PostgresFixture postgres)
         Assert.Equal(1176u, Math.Min(sent.Width, sent.Height));
     }
 
+    /// <summary>
+    /// Measured against the real API: the model sometimes fences its JSON in ```json, and puts a
+    /// thinking block before it. Neither may cost the reading.
+    /// </summary>
+    [Fact]
+    public async Task A_fenced_answer_after_thinking_is_still_read()
+    {
+        await using var stub = await ClaudeVisionStub.Answering("claude-vision-response-fenced.json");
+        await using var services = Services(stub);
+
+        var result = await Extractor(services).Extract(s_image, FiscalIdentifiers.None);
+
+        Assert.NotNull(result);
+        Assert.Equal("Vision Fixture Market", result.MerchantName);
+        Assert.Equal(3, result.Candidates.Count);
+    }
+
+    [Fact]
+    public async Task An_answer_cut_short_is_no_result()
+    {
+        await using var stub = await ClaudeVisionStub.Answering("claude-vision-response-truncated.json");
+        await using var services = Services(stub);
+
+        Assert.Null(await Extractor(services).Extract(s_image, FiscalIdentifiers.None));
+    }
+
+    [Fact]
+    public async Task The_request_carries_effort_and_room_for_a_long_receipt()
+    {
+        await using var stub = await ClaudeVisionStub.Answering();
+        await using var services = Services(stub);
+
+        await Extractor(services).Extract(s_image, FiscalIdentifiers.None);
+
+        var request = Assert.Single(stub.Requests);
+        Assert.Equal(16000, request.GetProperty("max_tokens").GetInt32());
+        Assert.Equal("low", request.GetProperty("output_config").GetProperty("effort").GetString());
+    }
+
+    [Fact]
+    public async Task An_empty_effort_leaves_the_models_default()
+    {
+        await using var stub = await ClaudeVisionStub.Answering();
+        await using var services = Services(stub, ("Extraction:Vision:Effort", string.Empty));
+
+        await Extractor(services).Extract(s_image, FiscalIdentifiers.None);
+
+        Assert.False(Assert.Single(stub.Requests).TryGetProperty("output_config", out _));
+    }
+
     [Fact]
     public async Task A_pdf_receipt_is_sent_as_a_document()
     {

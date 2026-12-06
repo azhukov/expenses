@@ -16,6 +16,12 @@ public static class ArithmeticValidator
     /// <summary>The most rounding one line can move the tax a till prints for it.</summary>
     private const decimal HalfCent = 0.005m;
 
+    /// <summary>
+    /// The most a weighed line's list price, discount and amount can disagree once each is brought to
+    /// cents on its own: three roundings of half a cent each.
+    /// </summary>
+    private const decimal OneCent = 0.01m;
+
     public static ArithmeticValidationReport Validate(ExtractionArithmetic result)
         => new([
             CheckLineSum(result),
@@ -81,7 +87,16 @@ public static class ArithmeticValidator
         foreach (var line in checkable)
         {
             decimal computed = line.ListPrice!.Value - line.Discount!.Value;
-            if (Round(computed) == Round(line.Amount!.Value))
+
+            // A till prints a weighed line to four places (0.626 kg x 4.99 lists 3.1237, less 20.0401%
+            // pays 2.4977), and the list price, the discount and the amount are each brought to cents
+            // separately: 3.12 less 0.63 is 2.49 against 2.50 paid, from a reading that was exact. A
+            // line sold in whole units prints its money in cents and is still checked to the cent.
+            decimal tolerance = line.Quantity is { } quantity && quantity != decimal.Truncate(quantity)
+                ? OneCent
+                : 0m;
+
+            if (Math.Abs(Round(computed) - Round(line.Amount!.Value)) <= tolerance)
             {
                 continue;
             }

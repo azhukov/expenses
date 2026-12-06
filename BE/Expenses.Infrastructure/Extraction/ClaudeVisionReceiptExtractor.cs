@@ -129,12 +129,24 @@ internal sealed class ClaudeVisionReceiptExtractor(
 
             return Map(image.PurchaseId, body);
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Our own deadline, not the caller giving up. A long receipt is a long answer, so this is
+            // the setting to raise when it shows up.
+            logger.LogWarning(
+                "The vision engine did not answer within {TimeoutMilliseconds} ms for purchase {PurchaseId}; continuing without it.",
+                options.TimeoutMilliseconds,
+                image.PurchaseId);
+
+            return null;
+        }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException
             or OperationCanceledException or JsonException)
         {
-            // Unreachable, too slow, or answering with something this has never seen: all of them
-            // are a stage that produced nothing, and none of them is reported about the receipt.
-            logger.LogDebug(
+            // Unreachable, cancelled by the caller, or answering with something this has never seen:
+            // all of them are a stage that produced nothing, and none of them is reported about the
+            // receipt. Logged as a warning so a vision stage that never produces anything is visible.
+            logger.LogWarning(
                 exception,
                 "The vision engine could not be consulted for purchase {PurchaseId}; continuing without it.",
                 image.PurchaseId);
@@ -147,11 +159,14 @@ internal sealed class ClaudeVisionReceiptExtractor(
     {
         var input = VisionInput.From(image);
 
-        var payload = new
+        var payload = new Dictionary<string, object>
         {
-            model = options.ModelId,
-            max_tokens = 4096,
-            messages = new object[]
+            ["model"] = options.ModelId,
+
+            // Thinking counts against this, and a long receipt is a long answer: a cap that cuts the
+            // JSON short loses the whole reading, so it is set well above any receipt measured.
+            ["max_tokens"] = options.MaxTokens,
+            ["messages"] = new object[]
             {
                 new
                 {
@@ -174,6 +189,13 @@ internal sealed class ClaudeVisionReceiptExtractor(
             },
         };
 
+        // Transcribing a receipt needs little reasoning: at low effort the model reads the same lines
+        // without thinking first, measurably faster. Empty leaves the model's own default.
+        if (!string.IsNullOrWhiteSpace(options.Effort))
+        {
+            payload["output_config"] = new { effort = options.Effort };
+        }
+
         return JsonSerializer.Serialize(payload, s_json);
     }
 
@@ -184,7 +206,18 @@ internal sealed class ClaudeVisionReceiptExtractor(
     private ExtractionStepResult? Map(long purchaseId, string body)
     {
         var message = JsonSerializer.Deserialize<MessagesResponse>(body, s_json);
-        string? text = message?.Content?.FirstOrDefault(block => block.Type == "text")?.Text;
+        string? text = JsonObject(message?.Content?.FirstOrDefault(block => block.Type == "text")?.Text);
+
+        if (message?.StopReason is { } stopReason and not "end_turn")
+        {
+            // A reading cut short ("max_tokens") or declined ("refusal") is not one to map: say which.
+            logger.LogWarning(
+                "The vision engine stopped with {StopReason} for purchase {PurchaseId}; continuing without it.",
+                stopReason,
+                purchaseId);
+
+            return null;
+        }
 
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -270,6 +303,24 @@ internal sealed class ClaudeVisionReceiptExtractor(
     }
 
     /// <summary>
+    /// The one JSON object in the answer. The prompt asks for nothing else, but the model sometimes
+    /// fences it in ```json anyway — measured with thinking off — and a strict parse then lost a
+    /// reading that was otherwise perfect.
+    /// </summary>
+    private static string? JsonObject(string? text)
+    {
+        if (text is null)
+        {
+            return null;
+        }
+
+        int start = text.IndexOf('{');
+        int end = text.LastIndexOf('}');
+
+        return start >= 0 && end > start ? text[start..(end + 1)] : text;
+    }
+
+    /// <summary>
     /// Read leniently and on its own: a date the model wrote in some other shape costs the receipt
     /// its date, never its lines. Whatever is read is kept as wall-clock time, unconverted (D5).
     /// </summary>
@@ -335,6 +386,8 @@ internal sealed class ClaudeVisionReceiptExtractor(
     private sealed record MessagesResponse
     {
         public IReadOnlyList<ContentBlock>? Content { get; init; }
+
+        public string? StopReason { get; init; }
     }
 
     private sealed record ContentBlock

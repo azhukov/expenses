@@ -1,0 +1,17 @@
+{
+  "id": "msg_01ClaudeVisionTruncated",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-sonnet-5",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"merchant_name\":\"Vision Fixture Market\",\"merchant_name_confidence\":0.92,\"occurred_at\":\"2026-08-24T12:50:08\",\"total\":17.50,\"tax_rate_percent\":21,\"tax_amount\":3.04,\"lines\":[{\"description\":\"Sparkling water 1.5L\",\"description_confidence\":0.95,\"quantity\":2,\"unit\":\"kom\",\"unit_confidence\":0.88,\"unit_price\":2.50,\"list_unit_price\":2.50,\"discount_amount\":0,\"tax_rate_percent\":21,\"amount\":5.00},{\"description\":\"Whole g"
+    }
+  ],
+  "stop_reason": "max_tokens",
+  "usage": {
+    "input_tokens": 1834,
+    "output_tokens": 212
+  }
+}
