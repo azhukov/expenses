@@ -29,6 +29,8 @@ internal sealed class ClaudeVisionReceiptExtractor(
 
     public const string Engine = "claude-vision";
 
+    private const int MaximumLoggedReason = 1000;
+
     private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web)
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -109,10 +111,16 @@ internal sealed class ClaudeVisionReceiptExtractor(
 
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogDebug(
-                    "The vision engine answered {Status} for purchase {PurchaseId}; continuing without it.",
+                // The API says why in its body ("image exceeds 5 MB maximum", "model: not found"…);
+                // without it a 400 is unexplainable from the logs. A failure here is a misconfigured
+                // or refused request, not an ordinary miss, so it is a warning.
+                string reason = await response.Content.ReadAsStringAsync(timeout.Token);
+
+                logger.LogWarning(
+                    "The vision engine answered {Status} for purchase {PurchaseId}; continuing without it. {Reason}",
                     response.StatusCode,
-                    image.PurchaseId);
+                    image.PurchaseId,
+                    reason.Length > MaximumLoggedReason ? reason[..MaximumLoggedReason] : reason);
 
                 return null;
             }
@@ -137,6 +145,8 @@ internal sealed class ClaudeVisionReceiptExtractor(
 
     private string BuildRequestBody(ReceiptImageContent image)
     {
+        var input = VisionInput.From(image);
+
         var payload = new
         {
             model = options.ModelId,
@@ -150,12 +160,12 @@ internal sealed class ClaudeVisionReceiptExtractor(
                     {
                         new
                         {
-                            type = "image",
+                            type = input.BlockType,
                             source = new
                             {
                                 type = "base64",
-                                media_type = image.ContentType,
-                                data = Convert.ToBase64String(image.Content),
+                                media_type = input.MediaType,
+                                data = Convert.ToBase64String(input.Content),
                             },
                         },
                         new { type = "text", text = Prompt },

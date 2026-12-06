@@ -3,6 +3,7 @@ using Expenses.Application.Dtos;
 using Expenses.Application.Interfaces;
 using Expenses.Application.Services;
 using Expenses.Integration.Tests.Harness;
+using ImageMagick;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Expenses.Integration.Tests.Extraction;
@@ -266,6 +267,50 @@ public sealed class ClaudeVisionExtractorTests(PostgresFixture postgres)
         Assert.Equal(
             Convert.ToBase64String(s_image.Content),
             imageBlock.GetProperty("source").GetProperty("data").GetString());
+    }
+
+    /// <summary>
+    /// A full-resolution phone photograph is over the Messages API's 5 MB image limit, which it
+    /// refuses with a 400. It is sent upright, shrunk to the long edge Claude reads, as JPEG.
+    /// </summary>
+    [Fact]
+    public async Task A_large_photograph_is_sent_shrunk_as_jpeg()
+    {
+        byte[] photograph;
+        using (var large = new MagickImage(MagickColors.White, 4000, 3000))
+        {
+            large.Format = MagickFormat.Png;
+            photograph = large.ToByteArray();
+        }
+
+        await using var stub = await ClaudeVisionStub.Answering();
+        await using var services = Services(stub);
+
+        await Extractor(services).Extract(new ReceiptImageContent(7, "image/png", photograph), FiscalIdentifiers.None);
+
+        var source = Assert.Single(stub.Requests).GetProperty("messages")[0].GetProperty("content")[0].GetProperty("source");
+        Assert.Equal("image/jpeg", source.GetProperty("media_type").GetString());
+
+        using var sent = new MagickImage(Convert.FromBase64String(source.GetProperty("data").GetString()!));
+        Assert.Equal(MagickFormat.Jpeg, sent.Format);
+        Assert.Equal(1568u, Math.Max(sent.Width, sent.Height));
+        Assert.Equal(1176u, Math.Min(sent.Width, sent.Height));
+    }
+
+    [Fact]
+    public async Task A_pdf_receipt_is_sent_as_a_document()
+    {
+        byte[] pdf = "%PDF-1.4\n%%EOF"u8.ToArray();
+
+        await using var stub = await ClaudeVisionStub.Answering();
+        await using var services = Services(stub);
+
+        await Extractor(services).Extract(new ReceiptImageContent(7, "application/pdf", pdf), FiscalIdentifiers.None);
+
+        var block = Assert.Single(stub.Requests).GetProperty("messages")[0].GetProperty("content")[0];
+        Assert.Equal("document", block.GetProperty("type").GetString());
+        Assert.Equal("application/pdf", block.GetProperty("source").GetProperty("media_type").GetString());
+        Assert.Equal(Convert.ToBase64String(pdf), block.GetProperty("source").GetProperty("data").GetString());
     }
 
     private async Task<ExtractionStepResult> ExtractFrom(string fixture)
