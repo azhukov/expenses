@@ -53,4 +53,5 @@ each numbered check.
 
 | Date | Device | OS / browser | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-12 | Owner's phone | Not recorded | | | | | | | | | ✓ | ✓ | `receipt-design-identity` 7.3: Home day groups and total line, Settings with Clear all, Technical details closed then opened, review "left" to "Adds up", in light, dark and reduced motion — reported fine by the owner. Checks 1–8 not re-run. |
 | | | | | | | | | | | | | | |

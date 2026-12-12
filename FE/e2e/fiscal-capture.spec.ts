@@ -144,7 +144,11 @@ test('a code the fiscal service refuses names the refusal and still offers a pho
   await expect(page.getByLabel('Photograph the receipt')).toBeAttached()
   expect(captured.get('/receipts/capture-fiscal')?.state).toBe('Failed')
 
-  // What the camera read, and the request the ledger actually sent the (stub) fiscal site.
+  // What the camera read, and the request the ledger actually sent the (stub) fiscal site — folded
+  // under "Technical details" until asked for (receipt-design-identity: "The evidence is folded
+  // away until asked for"), so it is hidden first and shown once opened.
+  await expect(page.getByText(payloadFor(refusedIkof), { exact: true })).toBeHidden()
+  await page.getByText('Technical details', { exact: true }).click()
   await expect(page.getByText(payloadFor(refusedIkof), { exact: true })).toBeVisible()
   await expect(page.getByText(/^POST http:\/\/portal:8080\/ic\/api\/verifyInvoice$/)).toBeVisible()
   await expect(page.getByText(`iic=${refusedIkof}`, { exact: true })).toBeVisible()

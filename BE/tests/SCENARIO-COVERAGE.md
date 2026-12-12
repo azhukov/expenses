@@ -295,6 +295,7 @@ client only; nothing in the ledger changes.
 | browser-client: "The evidence is folded away until asked for", "The QR code content and the fiscal site request are shown" (opening the disclosure first), "No request is shown where the fiscal site was not asked", "The invoice is fetched", "The invoice is not fetched", "The verification service refused or answered unreadably", "The code was not a fiscal code", "The fiscal code was incomplete", "The fiscal capture cannot be reached" | `FE/src/routes/Capture.test.tsx` |
 | browser-client: "The lines add up", "The lines fall short", "The lines exceed the total", "Decimal amounts add up exactly", "No balance without a total" (the arithmetic) | `FE/src/capture/review.test.ts` |
 | browser-client: "The lines add up", "The lines fall short", "The lines exceed the total", "Decimal amounts add up exactly", "A balance that does not add up does not block confirming", "No balance without a total" (on screen) | `FE/src/routes/CaptureReview.test.tsx` |
+| browser-client: "The evidence is folded away until asked for", "The verification service refused or answered unreadably" (against the real stack and the stub portal: hidden, then shown once opened) | `FE/e2e/fiscal-capture.spec.ts` |
 | browser-client: "Reduced motion is requested" | `FE/src/routes/CaptureReviewForm.motion.test.tsx`; on a device, `FE/DEVICE-CHECKLIST.md` check 10 |
 
 The balance scenarios passed on their first run here: the balance shipped before its requirement,
