@@ -19,6 +19,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  /* The rest of the slip: header, tools and list read as one receipt down to the dock. */
+  background: var(--colour-surface);
 }
 
 /*
@@ -43,7 +45,9 @@
   justify-content: flex-end;
   gap: var(--space-2);
   padding: 0 var(--space-4) var(--space-2);
+  padding-left: calc(var(--space-4) + env(safe-area-inset-left, 0px));
   padding-right: calc(var(--space-4) + env(safe-area-inset-right, 0px));
+  background: var(--colour-surface);
 }
 
 /* Quiet in weight, not in size: every control keeps the 44px touch target. */
@@ -54,7 +58,7 @@
   min-width: 44px;
   min-height: 44px;
   color: var(--colour-ink-muted);
-  font-size: 0.875rem;
+  font-size: var(--text-1);
 }
 
 /* The same quiet text as the link beside it, not a filled button that would compete with capture. */

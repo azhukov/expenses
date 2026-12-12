@@ -4,7 +4,6 @@ import { Link } from 'react-router'
 import { LedgerError } from '../api/client'
 import { useMerchants, usePurchases } from '../api/queries'
 import { CaptureControl } from '../capture/CaptureControl'
-import { ClearLedgerDialog } from '../components/ClearLedgerDialog'
 import { ExportDialog } from '../components/ExportDialog'
 import { MonthHeader } from '../components/MonthHeader'
 import { RecentList } from '../components/RecentList'
@@ -29,7 +28,6 @@ export function Home() {
   const range = useMemo(() => currentMonthRange(), [])
   const purchases = usePurchases(range)
   const merchants = useMerchants()
-  const [isClearing, setIsClearing] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
 
   const month = purchases.data ?? []
@@ -40,15 +38,13 @@ export function Home() {
 
       {/* Deliberately quiet: capture stays the one prominent control on this screen. */}
       <nav className={styles.tools}>
-        <Link to="/units" className={styles.tool}>
-          Units
+        {/* Clearing the ledger lives in Settings, a screen away from capture (D7). */}
+        <Link to="/settings" className={styles.tool}>
+          Settings
         </Link>
-        {/* Both offered even when this month is empty: Home cannot see the months before it. */}
+        {/* Offered even when this month is empty: Home cannot see the months before it. */}
         <button type="button" className={styles.tool} onClick={() => setIsExporting(true)}>
           Export
-        </button>
-        <button type="button" className={styles.tool} onClick={() => setIsClearing(true)}>
-          Clear all
         </button>
       </nav>
 
@@ -69,8 +65,6 @@ export function Home() {
       </div>
 
       {isExporting ? <ExportDialog onClose={() => setIsExporting(false)} /> : null}
-
-      {isClearing ? <ClearLedgerDialog onClose={() => setIsClearing(false)} /> : null}
     </div>
   )
 }

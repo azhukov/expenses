@@ -350,6 +350,46 @@ export function isValid(errors: Errors): boolean {
   )
 }
 
+/** A typed amount in whole cents, or null where it is not a number yet. */
+function cents(value: string): number | null {
+  if (value.trim() === '') {
+    return null
+  }
+
+  const parsed = Number(value)
+
+  return Number.isFinite(parsed) ? Math.round(parsed * 100) : null
+}
+
+/** How the lines stand against the purchase total, in euro. */
+export interface LineBalance {
+  assigned: number
+  total: number
+  /** Positive while lines are still short of the total, negative once they exceed it. */
+  remaining: number
+}
+
+/**
+ * The running sum the review screen shows beside Confirm, because the ledger accepts a purchase only
+ * when its lines add up to its total exactly, and finding that out from a refused Confirm is too
+ * late. Counted in whole cents so that 0.1 + 0.2 is 0.30 and not a rounding error.
+ *
+ * Information, not a rule: nothing here blocks confirming — the ledger is what refuses, in its own
+ * words (D2). A line with no amount yet counts as nothing; a total that is not a number yet leaves
+ * nothing to compare against, and so no balance at all.
+ */
+export function lineBalance(edits: Pick<Edits, 'lines' | 'amount'>): LineBalance | null {
+  const total = cents(edits.amount)
+
+  if (total === null) {
+    return null
+  }
+
+  const assigned = edits.lines.reduce((sum, line) => sum + (cents(line.amount) ?? 0), 0)
+
+  return { assigned: assigned / 100, total: total / 100, remaining: (total - assigned) / 100 }
+}
+
 /** What the user is asserting about the receipt, as against what extraction proposed. */
 export interface Edits {
   lines: EditableLine[]

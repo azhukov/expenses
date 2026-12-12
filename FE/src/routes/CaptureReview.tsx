@@ -1,5 +1,6 @@
 import { useCategories, useUnits } from '../api/queries'
 
+import styles from './CaptureReview.module.css'
 import { CaptureReviewForm, type ReviewProps } from './CaptureReviewForm'
 
 /**
@@ -23,10 +24,13 @@ export function CaptureReview(props: ReviewProps) {
 
   if (missing.some(query => query.isError)) {
     return (
-      <>
-        <p role="alert">The units and categories could not be loaded.</p>
+      <div className={styles.stuck}>
+        <p role="alert" className={styles.failure}>
+          The units and categories could not be loaded.
+        </p>
         <button
           type="button"
+          className={styles.retry}
           onClick={() => {
             for (const query of missing) {
               void query.refetch()
@@ -35,9 +39,13 @@ export function CaptureReview(props: ReviewProps) {
         >
           Try again
         </button>
-      </>
+      </div>
     )
   }
 
-  return <p role="status">Preparing the review…</p>
+  return (
+    <div className={styles.waiting}>
+      <p role="status">Preparing the review…</p>
+    </div>
+  )
 }

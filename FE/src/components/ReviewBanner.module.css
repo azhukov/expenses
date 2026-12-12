@@ -5,5 +5,5 @@
   padding-right: calc(var(--space-4) + env(safe-area-inset-right, 0px));
   background: var(--colour-attention-surface);
   color: var(--colour-attention);
-  font-size: 0.9375rem;
+  font-size: var(--text-2);
 }

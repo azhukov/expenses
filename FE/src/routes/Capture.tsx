@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { type ChangeEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { LedgerError } from '../api/client'
@@ -37,6 +37,7 @@ function messageOf(error: unknown, fallback: string): string {
  */
 export function Capture() {
   const video = useRef<HTMLVideoElement>(null)
+  const technicalId = useId()
 
   const [isScanning, setIsScanning] = useState(true)
   const [hint, setHint] = useState(false)
@@ -201,7 +202,7 @@ export function Capture() {
 
   if (isFetching) {
     return (
-      <main>
+      <main className={`${styles.screen} ${styles.waiting}`}>
         <p role="status">Fetching the invoice…</p>
       </main>
     )
@@ -209,7 +210,7 @@ export function Capture() {
 
   if (isUploading) {
     return (
-      <main>
+      <main className={`${styles.screen} ${styles.waiting}`}>
         <p role="status">Reading the receipt…</p>
       </main>
     )
@@ -217,9 +218,11 @@ export function Capture() {
 
   if (failure !== null && file !== null) {
     return (
-      <main>
-        <p role="alert">{failure}</p>
-        <button type="button" onClick={() => void upload(file)}>
+      <main className={`${styles.screen} ${styles.stuck}`}>
+        <p role="alert" className={styles.failure}>
+          {failure}
+        </p>
+        <button type="button" className={styles.retry} onClick={() => void upload(file)}>
           Try again
         </button>
       </main>
@@ -262,34 +265,42 @@ export function Capture() {
       {/*
        * What the camera read and what the ledger asked the fiscal site, under any failure, so the
        * cause can be seen rather than guessed: the wrong code scanned, a code read badly, or a site
-       * that refused a well-formed request.
+       * that refused a well-formed request. Folded away until asked for, so the reason and the
+       * photograph are what the screen leads with (receipt-design-identity, D8). A native
+       * disclosure: keyboard and screen-reader operable, and no state of its own.
        */}
       {notice !== null && read !== null ? (
-        <dl className={styles.details}>
-          <dt>QR code content</dt>
-          <dd>
-            <code className={styles.payload}>{read}</code>
-          </dd>
-          {portalRequest !== null ? (
-            <>
-              <dt>Fiscal site request</dt>
-              <dd>
-                <code className={styles.payload}>
-                  {portalRequest.method} {portalRequest.url}
-                </code>
-              </dd>
-              {Object.entries(portalRequest.form).map(([name, value]) => (
-                <dd key={name}>
-                  <code className={styles.payload}>{`${name}=${value}`}</code>
+        // Named from its summary explicitly: browsers derive it, but not every accessibility API does.
+        <details className={styles.technical} aria-labelledby={technicalId}>
+          <summary id={technicalId} className={styles.summary}>
+            Technical details
+          </summary>
+          <dl className={styles.details}>
+            <dt>QR code content</dt>
+            <dd>
+              <code className={styles.payload}>{read}</code>
+            </dd>
+            {portalRequest !== null ? (
+              <>
+                <dt>Fiscal site request</dt>
+                <dd>
+                  <code className={styles.payload}>
+                    {portalRequest.method} {portalRequest.url}
+                  </code>
                 </dd>
-              ))}
-            </>
-          ) : null}
-        </dl>
+                {Object.entries(portalRequest.form).map(([name, value]) => (
+                  <dd key={name}>
+                    <code className={styles.payload}>{`${name}=${value}`}</code>
+                  </dd>
+                ))}
+              </>
+            ) : null}
+          </dl>
+        </details>
       ) : null}
 
       {unreachable && read !== null ? (
-        <button type="button" onClick={() => void fetchInvoice(read)}>
+        <button type="button" className={styles.retry} onClick={() => void fetchInvoice(read)}>
           Try again
         </button>
       ) : null}
@@ -309,7 +320,7 @@ export function Capture() {
           capture="environment"
           onChange={onPhotographed}
         />
-        <span className={styles.caption}>Photograph the receipt</span>
+        <span>Photograph the receipt</span>
       </label>
     </main>
   )

@@ -11,7 +11,7 @@ import styles from './CaptureControl.module.css'
 export function CaptureControl() {
   return (
     <Link to="/capture" className={styles.control}>
-      <span className={styles.caption}>Capture a receipt</span>
+      Capture a receipt
     </Link>
   )
 }

@@ -1,16 +1,52 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 
 import { LedgerError } from '../api/client'
 import { queryKeys, useUnits } from '../api/queries'
 import type { UnitView } from '../api/types'
 import { addUnitAlias, removeUnitAlias } from '../api/writes'
+import { ClearLedgerDialog } from '../components/ClearLedgerDialog'
 
-import styles from './Units.module.css'
+import styles from './Settings.module.css'
 
 function messageOf(error: unknown): string {
   return error instanceof LedgerError ? error.message : 'The ledger could not be reached.'
+}
+
+/**
+ * The settings screen: the things that are changed rarely and on purpose, kept off the home screen
+ * so that it stays a launcher for capture (receipt-design-identity, D7). Two sections — the unit
+ * aliases, and the ledger as a whole.
+ */
+export function Settings() {
+  const unitsId = useId()
+  const ledgerId = useId()
+
+  return (
+    <main className={styles.page}>
+      <header className={styles.header}>
+        <Link to="/" className={styles.back}>
+          ← Back
+        </Link>
+        <h1 className={styles.title}>Settings</h1>
+      </header>
+
+      <section className={styles.section} aria-labelledby={unitsId}>
+        <h2 id={unitsId} className={styles.heading}>
+          Units
+        </h2>
+        <Units />
+      </section>
+
+      <section className={styles.section} aria-labelledby={ledgerId}>
+        <h2 id={ledgerId} className={styles.heading}>
+          Ledger
+        </h2>
+        <Ledger />
+      </section>
+    </main>
+  )
 }
 
 /**
@@ -21,18 +57,11 @@ function messageOf(error: unknown): string {
  * After every change the dictionary is invalidated rather than patched from the response: aliases
  * are also learned elsewhere, while confirming, and the ledger's listing is the one account of them.
  */
-export function Units() {
+function Units() {
   const units = useUnits()
 
   return (
-    <main className={styles.page}>
-      <header className={styles.header}>
-        <Link to="/" className={styles.back}>
-          ← Back
-        </Link>
-        <h1 className={styles.title}>Units</h1>
-      </header>
-
+    <>
       {units.isError ? (
         <p role="alert" className={styles.failure}>
           {messageOf(units.error)}
@@ -44,7 +73,29 @@ export function Units() {
       {(units.data ?? []).map(unit => (
         <UnitAliases key={unit.code} unit={unit} />
       ))}
-    </main>
+    </>
+  )
+}
+
+/**
+ * Clearing the whole ledger. The confirmation step is the one Home used to open, unchanged: it
+ * reads the count, confirms against it, and invalidates the purchases so Home is current when the
+ * user goes back. Here the screen stays put once it closes.
+ */
+function Ledger() {
+  const [isClearing, setIsClearing] = useState(false)
+
+  return (
+    <>
+      <p className={styles.explanation}>
+        Delete every recorded purchase, in every month. Categories, units and merchants are kept.
+      </p>
+      <button type="button" className={styles.clear} onClick={() => setIsClearing(true)}>
+        Clear all purchases
+      </button>
+
+      {isClearing ? <ClearLedgerDialog onClose={() => setIsClearing(false)} /> : null}
+    </>
   )
 }
 
@@ -97,9 +148,9 @@ function UnitAliases({ unit }: Props) {
 
   return (
     <section className={styles.unit} aria-labelledby={headingId}>
-      <h2 id={headingId} className={styles.name}>
+      <h3 id={headingId} className={styles.name}>
         {unit.name} <span className={styles.symbol}>{unit.symbol}</span>
-      </h2>
+      </h3>
 
       {unit.aliases.length === 0 ? (
         <p className={styles.none}>No aliases</p>

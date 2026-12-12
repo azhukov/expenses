@@ -293,15 +293,42 @@ describe('A photograph is taken only when the code produces no invoice', () => {
       ),
     )
 
-    expect(await screen.findByText(/qr code content/i)).toBeInTheDocument()
-    expect(screen.getByText(payload)).toBeInTheDocument()
-    expect(screen.getByText(/fiscal site request/i)).toBeInTheDocument()
+    await userEvent.click(await screen.findByText('Technical details'))
+
+    const details = screen.getByRole('group', { name: 'Technical details' })
+    expect(details).toHaveAttribute('open')
+    expect(within(details).getByText(/qr code content/i)).toBeVisible()
+    expect(within(details).getByText(payload)).toBeVisible()
+    expect(within(details).getByText(/fiscal site request/i)).toBeVisible()
     expect(
       screen.getByText('POST https://mapr.tax.gov.me/ic/api/verifyInvoice'),
     ).toBeInTheDocument()
     expect(screen.getByText('iic=32AA324CFF5030271E16D59F7F8EF636')).toBeInTheDocument()
     expect(screen.getByText('tin=02365928')).toBeInTheDocument()
     expect(screen.getByText('dateTimeCreated=2026-08-29T14:59:22+02:00')).toBeInTheDocument()
+  })
+
+  it('The evidence is folded away until asked for: the reason and the photograph stay outside it', async () => {
+    await scanned(() =>
+      Promise.resolve(
+        failed({
+          tempKey: null,
+          fiscalDiagnosis: diagnosis('PortalRejected', {
+            portalStatus: 500,
+            portalRequest: request,
+          }),
+        }),
+      ),
+    )
+
+    const reason = await screen.findByText(/refused the request \(HTTP 500\)/i)
+    const details = screen.getByRole('group', { name: 'Technical details' })
+
+    expect(details).not.toHaveAttribute('open')
+    expect(within(details).getByText(payload)).not.toBeVisible()
+    expect(details).not.toContainElement(reason)
+    expect(details).not.toContainElement(photographControl())
+    expect(reason).toBeVisible()
   })
 
   it('shows the QR code content but no request when the fiscal site was never asked', async () => {

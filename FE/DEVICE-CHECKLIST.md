@@ -35,6 +35,8 @@ viewport handling changes.
 | 6 | The header is not cut off by the notch, the dynamic island or the rounded corners, in portrait and in landscape. | `env(safe-area-inset-top/left/right)`, as above. |
 | 7 | Nothing scrolls horizontally, including with a purchase whose merchant name is very long. | Depends on real text metrics. |
 | 8 | Tapping the capture control does not zoom the page, and text stays legible without pinching. | iOS zooms on focusing a control below 16px; jsdom has no zoom. |
+| 9 | With the device set to dark mode, every screen (home, capture, review, settings, both dialogs) shows a dark page with light text, no white panel is left over, and the browser bar matches the header. Switching back to light while the app is open restyles it without a reload. | jsdom evaluates neither `prefers-color-scheme` nor custom properties; `contrast.test.ts` guards only the token values. |
+| 10 | With reduced motion turned on, a review going from "€… left" to "Adds up" changes with no fade; with it off, the verdict fades in once. | jsdom evaluates no media query and runs no animation. |
 
 ## Devices
 
@@ -49,6 +51,6 @@ Safari, so an Android pass is not evidence for check 1.
 Not yet run. Record each run as a row: date, device, OS and browser version, and the outcome of
 each numbered check.
 
-| Date | Device | OS / browser | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | Notes |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| | | | | | | | | | | | |
+| Date | Device | OS / browser | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | | | | | | | |

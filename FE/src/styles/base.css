@@ -13,16 +13,67 @@
 
   --radius: 0.75rem;
 
-  --colour-page: #f6f6f4;
+  /*
+   * One family at a 1.25 ratio: 13 / 16 / 20 / 25 / 39px. Body is --text-2, never smaller, so that
+   * focusing an input does not make iOS Safari zoom.
+   */
+  --text-1: 0.8125rem;
+  --text-2: 1rem;
+  --text-3: 1.25rem;
+  --text-4: 1.5625rem;
+  --text-5: 2.4375rem;
+  --font-body:
+    'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  /*
+   * The receipt's palette (receipt-design-identity, D1): cool paper, a white slip, near-black ink,
+   * faded print for what is secondary, and one carbon-copy indigo for the action. Amber and red keep
+   * the meanings they had. Every pairing used for text meets WCAG AA, light and dark, which
+   * contrast.test.ts holds to.
+   */
+  --colour-page: #f5f6f4;
   --colour-surface: #ffffff;
-  --colour-ink: #16181d;
-  --colour-ink-muted: #5f6672;
-  --colour-line: #e2e3e0;
-  --colour-accent: #1f6f4a;
+  --colour-ink: #23252b;
+  --colour-ink-muted: #6b6f78;
+  --colour-line: #d9dbd6;
+  --colour-accent: #3b3f9e;
   --colour-accent-ink: #ffffff;
   --colour-attention: #8a5a00;
   --colour-attention-surface: #fdf4e0;
   --colour-failure: #97231f;
+  --colour-scrim: rgb(35 37 43 / 0.45);
+
+  /* Form controls and scrollbars follow whichever palette is in force. */
+  color-scheme: light dark;
+}
+
+/*
+ * The same names, chosen and measured for a dark page rather than inverted: Carbon at #3b3f9e on a
+ * dark slip would be 1.85:1.
+ */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --colour-page: #16181c;
+    --colour-surface: #1e2026;
+    --colour-ink: #e6e7ea;
+    --colour-ink-muted: #a2a6af;
+    --colour-line: #30333b;
+    --colour-accent: #a9adf5;
+    --colour-accent-ink: #16181c;
+    --colour-attention: #f2b85a;
+    --colour-attention-surface: #2e2414;
+    --colour-failure: #ff8f87;
+    --colour-scrim: rgb(0 0 0 / 0.6);
+  }
+}
+
+/*
+ * A visible focus ring on every control by default, so keyboard focus never depends on a screen
+ * remembering to style it. Components with a ring of their own override this.
+ */
+:focus-visible {
+  outline: 2px solid var(--colour-accent);
+  outline-offset: 2px;
 }
 
 *,
@@ -43,13 +94,8 @@ body,
 
 body {
   /* 16px minimum, so that focusing a control never triggers iOS Safari's zoom. */
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
-  font-size: 1rem;
+  font-family: var(--font-body);
+  font-size: var(--text-2);
   line-height: 1.4;
   color: var(--colour-ink);
   background: var(--colour-page);

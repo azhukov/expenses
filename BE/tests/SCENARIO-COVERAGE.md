@@ -141,7 +141,7 @@ unless they start with `FE/`.
 | api-surface: "Listing units over HTTP carries aliases", "Adding an alias over HTTP", "Removing an alias over HTTP", "Aliases are addressed in normalised form", "Units cannot be created through alias operations" | `Expenses.Integration.Tests/Api/HttpAdapterTests`; the 409, 400 and 404 mappings in `.Alias_rejections_carry_their_status_and_the_standard_error_shape` |
 | api-surface: "Listing units over MCP carries aliases", "Adding an alias over MCP", "Removing an alias over MCP", "Repeating an add is safe", and "Aliases are addressed in normalised form" over MCP | `Mcp/McpAdapterTests` |
 | api-surface: "A conflicting alias is rejected the same way on both interfaces" | `Ledger/CrossAdapterTests` |
-| browser-client: "The units screen lists aliases", "Adding an alias", "Removing an alias", "A conflicting alias is reported in place", "Aliases can be read when they cannot be changed" | `FE/src/routes/Units.test.tsx`; the requests themselves in `FE/src/api/writes.test.ts` |
+| browser-client: "The units screen lists aliases", "Adding an alias", "Removing an alias", "A conflicting alias is reported in place", "Aliases can be read when they cannot be changed" | `FE/src/routes/Settings.test.tsx` (`Units.test.tsx` until `receipt-design-identity`); the requests themselves in `FE/src/api/writes.test.ts` |
 | browser-client: "The units screen is reachable from home" | `FE/src/routes/Home.test.tsx` |
 | browser-client: "A learned alias appears" | `FE/src/routes/Capture.test.tsx`: a confirmed capture invalidates the units query. That the server learned the alias is `UnitLearningTests.An_unknown_spelling_is_learned`. |
 
@@ -176,7 +176,7 @@ manual only because it calls the paid API); the FE suite 224 passed in 16 files.
 | receipt-ingestion: "Interrupted file removal leaves no broken reference" | Not directly executable: the order (commit, then delete files) is what guarantees it, and `ClearLedgerTests.A_file_that_cannot_be_deleted_does_not_fail_the_clear` shows a failed removal leaves the ledger cleared and the file reported |
 | api-surface: "Counting over HTTP", "Counting over MCP" (asserted equal to HTTP), "Clearing over HTTP", "A clear without an expected number over HTTP", "A stale clear over HTTP", "Clearing from an allowed browser origin" | `Expenses.Integration.Tests/Api/LedgerClearTests`, each test on a database of its own |
 | api-surface: "Clearing is not offered over MCP" | `Mcp/McpAdapterTests.Clearing_is_not_offered_over_mcp` |
-| browser-client: "The control is reachable from home", "Activating the control deletes nothing", "Confirming clears the ledger" (the home side: empty state and zero total), "Cancelling changes nothing" | `FE/src/routes/Home.test.tsx` |
+| browser-client: "The control is reachable from home", "Activating the control deletes nothing", "Confirming clears the ledger" (the home side: empty state and zero total), "Cancelling changes nothing" | `FE/src/routes/Home.test.tsx` until `receipt-design-identity`, now `FE/src/routes/Settings.test.tsx` |
 | browser-client: "Nothing to clear", "The number to be deleted is shown", "Confirming clears the ledger", "Cancelling changes nothing", "The count cannot be read", "Something was recorded meanwhile", "The ledger cannot be reached" | `FE/src/components/ClearLedgerDialog.test.tsx`; the requests themselves in `FE/src/api/reads.test.ts` and `writes.test.ts` |
 
 The clearing tests never touch the shared suite database. A clear there would delete what every
@@ -273,3 +273,35 @@ again, "Nothing is guessed while typing", and the scenarios in which no unit is 
 one is kept.
 
 At the end of the change: the FE suite 336 passed in 20 files.
+
+## Scenarios added by `receipt-design-identity`
+
+The client takes its look from the thermal receipt, follows the device's light or dark setting,
+groups recent purchases by day, moves "Clear all" from home to a settings screen, folds the fiscal
+failure evidence behind "Technical details", and states the running line balance on review. The
+client only; nothing in the ledger changes.
+
+| Scenario | Where |
+| --- | --- |
+| browser-client: "Contrast holds in both" | `FE/src/styles/contrast.test.ts` |
+| browser-client: "A device set to dark", "A device set to light" | Manual: `FE/DEVICE-CHECKLIST.md`, check 9 |
+| browser-client: "Purchases are grouped by day" (the grouping itself) | `FE/src/format/format.test.ts` |
+| browser-client: "Recent purchases are shown" (as amended), "Purchases are grouped by day", "A recent date is described in relative terms", "An older date is shown as a date" (on screen) | `FE/src/routes/Home.test.tsx` |
+| browser-client: "A purchase carrying a receipt is distinguishable", "Entries are not controls", "An empty ledger", "An amount is formatted", "Formatting does not change values" (unchanged) | `FE/src/routes/Home.test.tsx`, `FE/src/format/format.test.ts` |
+| browser-client: "The control is reachable from settings", "Activating the control deletes nothing", "Nothing to clear", "Confirming clears the ledger", "Cancelling changes nothing", "The count cannot be read" | `FE/src/routes/Settings.test.tsx` |
+| browser-client: "The home screen offers no way to clear", "The units screen is reachable from home" (as amended) | `FE/src/routes/Home.test.tsx` |
+| browser-client: "The units screen lists aliases", "Adding an alias", "Removing an alias", "A conflicting alias is reported in place", "Aliases can be read when they cannot be changed" (now on the settings screen), "The former units address still leads there" | `FE/src/routes/Settings.test.tsx` |
+| browser-client: "The number to be deleted is shown", "Something was recorded meanwhile", "The ledger cannot be reached" (unchanged dialog) | `FE/src/components/ClearLedgerDialog.test.tsx` |
+| browser-client: "The evidence is folded away until asked for", "The QR code content and the fiscal site request are shown" (opening the disclosure first), "No request is shown where the fiscal site was not asked", "The invoice is fetched", "The invoice is not fetched", "The verification service refused or answered unreadably", "The code was not a fiscal code", "The fiscal code was incomplete", "The fiscal capture cannot be reached" | `FE/src/routes/Capture.test.tsx` |
+| browser-client: "The lines add up", "The lines fall short", "The lines exceed the total", "Decimal amounts add up exactly", "No balance without a total" (the arithmetic) | `FE/src/capture/review.test.ts` |
+| browser-client: "The lines add up", "The lines fall short", "The lines exceed the total", "Decimal amounts add up exactly", "A balance that does not add up does not block confirming", "No balance without a total" (on screen) | `FE/src/routes/CaptureReview.test.tsx` |
+| browser-client: "Reduced motion is requested" | `FE/src/routes/CaptureReviewForm.motion.test.tsx`; on a device, `FE/DEVICE-CHECKLIST.md` check 10 |
+
+The balance scenarios passed on their first run here: the balance shipped before its requirement,
+in the round of fixes that preceded this change. Each was then seen to fail against arithmetic
+done in euros rather than cents (0.30 − (0.10 + 0.20) left −5.55e−17), and the reduced-motion
+test against a temporary unguarded transition, before both were kept.
+
+"The ledger can be cleared from the home screen" (`add-clear-all-expenses`) is removed by this
+change. Its scenarios are replaced by those of "The ledger can be cleared from the settings screen",
+and its four tests moved from `Home.test.tsx` to `Settings.test.tsx` with the control.

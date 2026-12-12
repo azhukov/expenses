@@ -1,4 +1,4 @@
-import { describeWhen, formatAmount } from '../format/format'
+import { formatAmount } from '../format/format'
 import { merchantLabel } from '../labels/labels'
 import type { MerchantView, PurchaseView } from '../api/types'
 
@@ -23,16 +23,10 @@ export function PurchaseRow({ purchase, merchants }: Props) {
     <li className={styles.row}>
       <div className={styles.identity}>
         <span className={styles.merchant}>{merchantLabel(purchase, merchants)}</span>
+        {/* No day here: the heading above the row says it, once for the whole day. */}
         <span className={styles.detail}>
-          <span data-testid="when">{describeWhen(purchase.occurredAt)}</span>
-          <span aria-hidden="true"> · </span>
           <span>{lineCount(purchase.expenses.length)}</span>
-          {purchase.hasReceiptImage || purchase.fiscal !== null ? (
-            <>
-              <span aria-hidden="true"> · </span>
-              <span className={styles.receipt}>Receipt</span>
-            </>
-          ) : null}
+          {purchase.hasReceiptImage || purchase.fiscal !== null ? <span>Receipt</span> : null}
         </span>
       </div>
       <span className={styles.amount}>{formatAmount(purchase.amount)}</span>

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 
 import type { CaptureResult, CategoryView, UnitView } from '../api/types'
-import { describeWhen } from '../format/format'
+import { describeWhen, formatAmount } from '../format/format'
 import {
   asLocalInput,
   asText,
@@ -11,6 +11,8 @@ import {
   type Errors,
   fiscalCreatedAt,
   isValid,
+  type LineBalance,
+  lineBalance,
   lineOf,
   lowConfidence,
   reviewReasons,
@@ -45,6 +47,41 @@ function Message({ id, text }: { id: string; text: string | undefined }) {
     <span className={styles.message} id={id} data-testid={text === undefined ? undefined : id}>
       {text ?? ' '}
     </span>
+  )
+}
+
+/**
+ * How the lines stand against the total, in words, beside Confirm: the ledger refuses a purchase
+ * whose lines do not add up to its total exactly, and this is where that is found out before it
+ * refuses. Said in words as well as colour, like every other mark on this screen.
+ */
+function Balance({ balance }: { balance: LineBalance | null }) {
+  if (balance === null) {
+    return null
+  }
+
+  const { assigned, total, remaining } = balance
+
+  const verdict =
+    remaining === 0
+      ? 'Adds up'
+      : remaining > 0
+        ? `${formatAmount(remaining)} left`
+        : `${formatAmount(-remaining)} over`
+
+  return (
+    <p
+      className={`${styles.balance} ${remaining === 0 ? '' : styles.unbalanced}`}
+      data-testid="line-balance"
+    >
+      <span>
+        Lines {formatAmount(assigned)} of {formatAmount(total)}
+      </span>
+      <span className={styles.verdict}>
+        {remaining === 0 ? <span aria-hidden="true">✓ </span> : null}
+        {verdict}
+      </span>
+    </p>
   )
 }
 
@@ -163,8 +200,8 @@ export function CaptureReviewForm({
         */}
         <p className={styles.engine} data-testid="engine">
           {capture.result === null
-            ? 'No extraction engine reading available'
-            : `Extracted by ${capture.result.engineName}`}
+            ? 'No extraction engine reading available. Fill in the details below.'
+            : `Read by ${capture.result.engineName}`}
         </p>
 
         <label className={styles.field}>
@@ -385,6 +422,8 @@ export function CaptureReviewForm({
       </ul>
 
       <div className={styles.dock}>
+        <Balance balance={lineBalance(edits)} />
+
         <button
           className={styles.add}
           type="button"

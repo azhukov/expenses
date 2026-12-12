@@ -1,6 +1,7 @@
 /*
- * A plain scrolling list: one card per unit, its aliases as chips, and its own add field. Nothing
- * here is time-critical the way capture is, so it takes the page's ordinary flow (D11).
+ * A plain scrolling page: the units, one card per unit with its aliases as chips and its own add
+ * field, then the ledger. Nothing here is time-critical the way capture is, so it takes the page's
+ * ordinary flow (D11).
  */
 .page {
   display: flex;
@@ -24,7 +25,32 @@
 }
 
 .title {
-  font-size: 1.25rem;
+  font-size: var(--text-4);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.section + .section {
+  margin-top: var(--space-4);
+}
+
+.heading {
+  font-size: var(--text-3);
+}
+
+.explanation {
+  color: var(--colour-ink-muted);
+}
+
+/* Destructive, so in the failure colour — but outlined, not filled: it only opens the confirmation. */
+.clear {
+  composes: button button-quiet from global;
+  align-self: flex-start;
+  color: var(--colour-failure);
 }
 
 .unit {
@@ -38,7 +64,7 @@
 }
 
 .name {
-  font-size: 1rem;
+  font-size: var(--text-2);
 }
 
 .symbol {
@@ -76,7 +102,7 @@
   background: none;
   border: none;
   color: var(--colour-ink-muted);
-  font-size: 1.25rem;
+  font-size: var(--text-3);
 }
 
 .add {
@@ -95,13 +121,7 @@
 }
 
 .submit {
-  min-height: 44px;
-  padding: var(--space-2) var(--space-4);
-  background: var(--colour-accent);
-  color: var(--colour-accent-ink);
-  border: none;
-  border-radius: var(--radius);
-  font: inherit;
+  composes: button button-primary from global;
 }
 
 .failure {

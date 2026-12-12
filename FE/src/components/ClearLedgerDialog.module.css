@@ -14,7 +14,7 @@
   padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
   padding-left: calc(var(--space-4) + env(safe-area-inset-left, 0px));
   padding-right: calc(var(--space-4) + env(safe-area-inset-right, 0px));
-  background: rgb(22 24 29 / 0.45);
+  background: var(--colour-scrim);
 }
 
 .dialog {
@@ -29,7 +29,7 @@
 }
 
 .title {
-  font-size: 1.125rem;
+  font-size: var(--text-3);
 }
 
 .body {
@@ -40,7 +40,7 @@
 
 /* Said in words, not only in colour, so the weight is carried by the text itself. */
 .warning {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .failure {
@@ -54,28 +54,11 @@
   gap: var(--space-3);
 }
 
-.cancel,
-.confirm {
-  min-width: 44px;
-  min-height: 44px;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius);
-}
-
 .cancel {
-  background: transparent;
-  border: 1px solid var(--colour-line);
+  composes: button button-quiet from global;
 }
 
 /* The destructive choice in the failure colour, so it never reads as the default action. */
 .confirm {
-  background: var(--colour-failure);
-  color: var(--colour-accent-ink);
-  border: none;
-}
-
-.cancel:disabled,
-.confirm:disabled {
-  opacity: 0.6;
-  cursor: default;
+  composes: button button-danger from global;
 }

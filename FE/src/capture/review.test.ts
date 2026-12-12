@@ -8,6 +8,7 @@ import {
   type Edits,
   emptyLine,
   isValid,
+  lineBalance,
   lineOf,
   unseenWarnings,
   validate,
@@ -441,5 +442,41 @@ describe('A line entered by hand is given a unit from its quantity', () => {
   it('guesses nothing where the unit is not active', () => {
     expect(withGuessedUnit(added('2'), ['KG', 'L']).unitCode).toBe('')
     expect(withGuessedUnit(added('0.482'), ['L', 'PCS']).unitCode).toBe('')
+  })
+})
+
+describe('How the lines stand against the total', () => {
+  it('reports nothing left where the lines add up to the total', () => {
+    expect(lineBalance(edits())).toEqual({ assigned: 1.06, total: 1.06, remaining: 0 })
+  })
+
+  it('counts in cents, so decimal amounts add up exactly', () => {
+    const balance = lineBalance(
+      edits({
+        amount: '0.3',
+        lines: [line({ key: 1, amount: '0.1' }), line({ key: 2, amount: '0.2' })],
+      }),
+    )
+
+    expect(balance?.remaining).toBe(0)
+  })
+
+  it('reports what is still to be assigned while the lines fall short', () => {
+    const balance = lineBalance(
+      edits({ amount: '43.50', lines: [line({ amount: '41.2' }), line({ key: 2, amount: '' })] }),
+    )
+
+    expect(balance).toEqual({ assigned: 41.2, total: 43.5, remaining: 2.3 })
+  })
+
+  it('reports a negative remainder once the lines exceed the total', () => {
+    expect(lineBalance(edits({ amount: '1', lines: [line({ amount: '1.25' })] }))?.remaining).toBe(
+      -0.25,
+    )
+  })
+
+  it('has no balance while the total is not a number', () => {
+    expect(lineBalance(edits({ amount: '' }))).toBeNull()
+    expect(lineBalance(edits({ amount: 'abc' }))).toBeNull()
   })
 })

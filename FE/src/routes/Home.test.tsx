@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider, type UseQueryResult } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LedgerError } from '../api/client'
-import { useCategories, useMerchants, usePurchaseCount, usePurchases } from '../api/queries'
+import { useCategories, useMerchants, usePurchases } from '../api/queries'
 import type { ExpenseView, MerchantView, PurchaseView } from '../api/types'
 import { Capture } from './Capture'
 import { Home } from './Home'
@@ -13,7 +13,6 @@ import { Home } from './Home'
 vi.mock('../api/queries', async importOriginal => ({
   ...(await importOriginal<typeof import('../api/queries')>()),
   usePurchases: vi.fn(),
-  usePurchaseCount: vi.fn(),
   useMerchants: vi.fn(),
   useCategories: vi.fn(),
 }))
@@ -23,12 +22,6 @@ vi.mock('../api/reads', async importOriginal => ({
   exportPurchases: vi.fn(),
 }))
 
-vi.mock('../api/writes', async importOriginal => ({
-  ...(await importOriginal<typeof import('../api/writes')>()),
-  clearLedger: vi.fn(),
-}))
-
-const { clearLedger } = await import('../api/writes')
 const { exportPurchases } = await import('../api/reads')
 
 const now = new Date()
@@ -38,6 +31,14 @@ function inThisMonth(day: number, hour = 10): string {
   const dayOfMonth = String(day).padStart(2, '0')
 
   return `${now.getFullYear()}-${month}-${dayOfMonth}T${String(hour).padStart(2, '0')}:00:00`
+}
+
+/** A wall-clock timestamp `days` before today, as the ledger writes one: no offset. */
+function daysAgo(days: number, hour = 10): string {
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days)
+  const pad = (value: number) => String(value).padStart(2, '0')
+
+  return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}T${pad(hour)}:00:00`
 }
 
 function expense(id: number): ExpenseView {
@@ -132,7 +133,7 @@ function homeRouter() {
     [
       { path: '/', element: <Home /> },
       { path: '/capture', element: <Capture /> },
-      { path: '/units', element: <p>Units screen</p> },
+      { path: '/settings', element: <p>Settings screen</p> },
     ],
     { initialEntries: ['/'] },
   )
@@ -148,20 +149,6 @@ function renderHome() {
   )
 }
 
-function givenLedgerCount(count: number) {
-  vi.mocked(usePurchaseCount).mockReturnValue({
-    data: count,
-    isPending: false,
-    isError: false,
-    error: null,
-    refetch: vi.fn(),
-  } as unknown as ReturnType<typeof usePurchaseCount>)
-}
-
-function clearAllControl() {
-  return screen.getByRole('button', { name: /clear all/i })
-}
-
 function captureControl() {
   return screen.getByRole('link', { name: /capture a receipt/i })
 }
@@ -171,7 +158,6 @@ beforeEach(() => {
   givenPurchases({ data: purchases })
   givenMerchants({ data: merchants })
   vi.mocked(useCategories).mockReturnValue(referenceQuery({ data: [] }))
-  givenLedgerCount(purchases.length)
 })
 
 afterEach(() => {
@@ -188,8 +174,9 @@ describe('Capture is reachable on arrival', () => {
   /**
    * The requirement is that nothing is as prominent as capture, not that nothing else exists. This
    * used to assert capture was the only control; the units screen added a second one, clearing the
-   * ledger a third (add-clear-all-expenses), and exporting it a fourth (add-csv-export). What is held
-   * is that the others are exactly those three quiet tools, and that all are kept out of the dock.
+   * ledger a third (add-clear-all-expenses), and exporting it a fourth (add-csv-export). Clearing
+   * then moved to the settings screen (receipt-design-identity), which leaves two quiet tools,
+   * Settings and Export, both kept out of the dock.
    */
   it('gives no other control the prominence of capture', () => {
     const { container } = renderHome()
@@ -200,24 +187,22 @@ describe('Capture is reachable on arrival', () => {
     const dock = screen.getByTestId('capture-dock')
     const tools = screen.getByRole('navigation')
 
-    expect(controls).toHaveLength(4)
+    expect(controls).toHaveLength(3)
     expect(controls).toContain(captureControl())
-    expect(within(tools).getByRole('link', { name: /units/i })).toBeInTheDocument()
+    expect(within(tools).getByRole('link', { name: /settings/i })).toBeInTheDocument()
     expect(within(tools).getByRole('button', { name: /export/i })).toBeInTheDocument()
-    expect(within(tools).getByRole('button', { name: /clear all/i })).toBeInTheDocument()
-    expect(within(dock).queryByRole('link', { name: /units/i })).not.toBeInTheDocument()
+    expect(within(dock).queryByRole('link', { name: /settings/i })).not.toBeInTheDocument()
     expect(within(dock).queryByRole('button', { name: /export/i })).not.toBeInTheDocument()
-    expect(within(dock).queryByRole('button', { name: /clear all/i })).not.toBeInTheDocument()
   })
 })
 
 describe('Unit aliases can be managed from the client', () => {
-  it('leads to the units screen from home', async () => {
+  it('The units screen is reachable from home: a control leads to the settings screen', async () => {
     renderHome()
 
-    await userEvent.click(screen.getByRole('link', { name: /units/i }))
+    await userEvent.click(screen.getByRole('link', { name: /settings/i }))
 
-    expect(await screen.findByText('Units screen')).toBeInTheDocument()
+    expect(await screen.findByText('Settings screen')).toBeInTheDocument()
   })
 })
 
@@ -250,50 +235,19 @@ describe('The ledger can be exported from the home screen', () => {
   })
 })
 
-describe('The ledger can be cleared from the home screen', () => {
-  it('offers a "Clear all" control alongside the other tools', () => {
+/**
+ * The four tests that cleared the ledger from here (add-clear-all-expenses) moved to
+ * Settings.test.tsx with the control itself (receipt-design-identity): the confirmation step is the
+ * same, only the screen that opens it changed.
+ */
+describe('The home screen offers no way to clear', () => {
+  it('has no "Clear all" control, and a control leads to the settings screen', () => {
     renderHome()
 
+    expect(screen.queryByRole('button', { name: /clear all/i })).not.toBeInTheDocument()
     expect(
-      within(screen.getByRole('navigation')).getByRole('button', { name: /clear all/i }),
+      within(screen.getByRole('navigation')).getByRole('link', { name: /settings/i }),
     ).toBeInTheDocument()
-  })
-
-  it('opens a confirmation step and deletes nothing by itself', async () => {
-    renderHome()
-
-    await userEvent.click(clearAllControl())
-
-    expect(screen.getByRole('alertdialog', { name: /clear all purchases/i })).toBeInTheDocument()
-    expect(clearLedger).not.toHaveBeenCalled()
-  })
-
-  it('shows the empty ledger and a zero month total once a clear succeeds', async () => {
-    vi.mocked(clearLedger).mockImplementation(async expected => {
-      givenPurchases({ data: [] })
-      givenLedgerCount(0)
-      return expected
-    })
-    renderHome()
-
-    await userEvent.click(clearAllControl())
-    await userEvent.click(screen.getByRole('button', { name: 'Delete 3 purchases' }))
-
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(clearLedger).toHaveBeenCalledWith(3)
-    expect(screen.getByText(/nothing recorded yet/i)).toBeInTheDocument()
-    expect(screen.getByText('€0.00')).toBeInTheDocument()
-  })
-
-  it('leaves the purchases as they were when cancelled', async () => {
-    renderHome()
-
-    await userEvent.click(clearAllControl())
-    await userEvent.click(screen.getByRole('button', { name: /cancel/i }))
-
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(clearLedger).not.toHaveBeenCalled()
-    expect(screen.getAllByRole('listitem')).toHaveLength(3)
   })
 })
 
@@ -356,21 +310,78 @@ describe('Recent purchases are shown', () => {
     expect(within(rows[2]).getByText(/unknown merchant/i)).toBeInTheDocument()
   })
 
-  it('shows a merchant, an amount, when it occurred and its number of expense lines', () => {
+  it('shows a merchant, an amount and its number of expense lines, under the heading of the day it occurred', () => {
     renderHome()
 
     const row = screen.getAllByRole('listitem')[0]
+    const day = row.closest('section')
 
     expect(within(row).getByText('Mercadona')).toBeInTheDocument()
     expect(within(row).getByText('€30.25')).toBeInTheDocument()
-    expect(within(row).getByTestId('when')).not.toBeEmptyDOMElement()
     expect(within(row).getByText(/2 lines/i)).toBeInTheDocument()
+    expect(day).not.toBeNull()
+    expect(within(day!).getByRole('heading')).not.toBeEmptyDOMElement()
   })
 
   it('shows the month total', () => {
     renderHome()
 
     expect(screen.getByText('€49.75')).toBeInTheDocument()
+  })
+})
+
+describe('Purchases are grouped by day', () => {
+  beforeEach(() => {
+    givenPurchases({
+      data: [
+        purchase({ id: 3, occurredAt: daysAgo(0, 11), merchantRaw: 'VOLI' }),
+        purchase({ id: 2, occurredAt: daysAgo(0, 8), merchantRaw: 'HDL PHARMACY' }),
+        purchase({ id: 1, occurredAt: daysAgo(1), merchantRaw: 'IDEA' }),
+      ],
+    })
+  })
+
+  it('lists two of today\'s purchases under one "Today" heading and yesterday\'s under "Yesterday"', () => {
+    renderHome()
+
+    const today = screen.getByRole('region', { name: 'Today' })
+    const yesterday = screen.getByRole('region', { name: 'Yesterday' })
+
+    expect(within(today).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(today).getByText('VOLI')).toBeInTheDocument()
+    expect(within(today).getByText('HDL PHARMACY')).toBeInTheDocument()
+    expect(within(yesterday).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(yesterday).getByText('IDEA')).toBeInTheDocument()
+  })
+
+  it('repeats the day in no entry', () => {
+    renderHome()
+
+    for (const row of screen.getAllByRole('listitem')) {
+      expect(within(row).queryByText(/today|yesterday/i)).not.toBeInTheDocument()
+    }
+  })
+})
+
+describe('A recent date is described in relative terms', () => {
+  it('lists a purchase from today under a heading that says today', () => {
+    givenPurchases({ data: [purchase({ id: 1, occurredAt: daysAgo(0), merchantRaw: 'VOLI' })] })
+
+    renderHome()
+
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument()
+  })
+})
+
+describe('An older date is shown as a date', () => {
+  it('lists a purchase from more than a day ago under a heading that shows the date', () => {
+    givenPurchases({ data: [purchase({ id: 1, occurredAt: daysAgo(5), merchantRaw: 'VOLI' })] })
+
+    renderHome()
+
+    const heading = screen.getByRole('heading', { name: /\d{4}$/ })
+
+    expect(heading).not.toHaveTextContent(/today|yesterday/i)
   })
 })
 

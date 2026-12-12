@@ -1,0 +1,66 @@
+/*
+ * The app's buttons, decided once. Each screen's CSS module pulls these in with
+ * `composes: button button-primary from global` and keeps only its own layout, so a filled action
+ * looks, sizes and focuses the same wherever it is — five hand-copied versions had drifted to three
+ * heights, and only two of them showed keyboard focus.
+ *
+ * Applies to <button>, <a> and a <label> wrapping a file input alike.
+ */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  /* The 44px every control keeps, whatever it says. */
+  min-width: 44px;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.button:focus-visible,
+.button:has(:focus-visible) {
+  outline: 2px solid var(--colour-accent);
+  outline-offset: 3px;
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* The one action a screen exists for. */
+.button-primary {
+  background: var(--colour-accent);
+  color: var(--colour-accent-ink);
+}
+
+.button-primary:active {
+  filter: brightness(0.92);
+}
+
+/* Sized for the thumb, in a dock at the bottom of the screen. */
+.button-large {
+  min-height: 56px;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-3);
+}
+
+/* Everything else that is still plainly a button: cancel, retry, add. */
+.button-quiet {
+  background: var(--colour-surface);
+  border-color: var(--colour-line);
+  color: var(--colour-ink);
+}
+
+/* The irreversible choice, so it never reads as the default action. */
+.button-danger {
+  background: var(--colour-failure);
+  color: var(--colour-accent-ink);
+}

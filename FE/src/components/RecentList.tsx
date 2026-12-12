@@ -1,4 +1,7 @@
+import { useId } from 'react'
+
 import type { MerchantView, PurchaseView } from '../api/types'
+import { groupByDay } from '../format/format'
 import { PurchaseRow } from './PurchaseRow'
 
 import styles from './RecentList.module.css'
@@ -40,11 +43,31 @@ export function RecentList({ purchases, merchants, isPending, failure, onRetry }
     return <p className={styles.note}>Nothing recorded yet.</p>
   }
 
+  return <DayGroups purchases={purchases} merchants={merchants} />
+}
+
+/**
+ * One section per day, under a heading that says which day, so that when a purchase happened is
+ * read once per day rather than repeated on every row (receipt-design-identity, D4). Each section
+ * is a labelled region, so a screen reader can move from day to day.
+ */
+function DayGroups({ purchases, merchants }: Pick<Props, 'purchases' | 'merchants'>) {
+  const id = useId()
+
   return (
-    <ul className={styles.list}>
-      {purchases.map(purchase => (
-        <PurchaseRow key={purchase.id} purchase={purchase} merchants={merchants} />
+    <div className={styles.list}>
+      {groupByDay(purchases).map((group, index) => (
+        <section key={group.day} className={styles.day} aria-labelledby={`${id}-${index}`}>
+          <h2 id={`${id}-${index}`} className={styles.heading}>
+            {group.day}
+          </h2>
+          <ul>
+            {group.items.map(purchase => (
+              <PurchaseRow key={purchase.id} purchase={purchase} merchants={merchants} />
+            ))}
+          </ul>
+        </section>
       ))}
-    </ul>
+    </div>
   )
 }

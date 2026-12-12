@@ -291,6 +291,67 @@ describe('The review screen names the extraction engine', () => {
   })
 })
 
+describe('The review screen shows how the lines stand against the total', () => {
+  it('says the lines add up when they match the total', () => {
+    show()
+
+    expect(screen.getByTestId('line-balance')).toHaveTextContent('Lines €2.50 of €2.50')
+    expect(screen.getByTestId('line-balance')).toHaveTextContent('Adds up')
+  })
+
+  it('says how much is left as a line amount is changed, and still confirms', async () => {
+    const { onConfirm, confirm } = show()
+
+    const amount = within(line()).getByLabelText('Amount', { exact: true })
+    await userEvent.clear(amount)
+    await userEvent.type(amount, '2.2')
+
+    expect(screen.getByTestId('line-balance')).toHaveTextContent('Lines €2.20 of €2.50')
+    expect(screen.getByTestId('line-balance')).toHaveTextContent('€0.30 left')
+
+    // Information, not a rule: the ledger is what refuses a purchase that does not add up.
+    await userEvent.click(confirm)
+    expect(onConfirm).toHaveBeenCalledOnce()
+  })
+
+  it('says by how much the lines exceed the total', async () => {
+    show()
+
+    const amount = within(line()).getByLabelText('Amount', { exact: true })
+    await userEvent.clear(amount)
+    await userEvent.type(amount, '3')
+
+    expect(screen.getByTestId('line-balance')).toHaveTextContent('€0.50 over')
+  })
+
+  it('Decimal amounts add up exactly: 0.10 and 0.20 against 0.30', async () => {
+    show()
+
+    const total = screen.getByLabelText(/total amount/i)
+    await userEvent.clear(total)
+    await userEvent.type(total, '0.3')
+
+    const amount = within(line()).getByLabelText('Amount', { exact: true })
+    await userEvent.clear(amount)
+    await userEvent.type(amount, '0.1')
+
+    await userEvent.click(screen.getByRole('button', { name: /add a line/i }))
+    const added = screen.getAllByTestId('line')[1]
+    await userEvent.type(within(added).getByLabelText('Amount', { exact: true }), '0.2')
+
+    expect(screen.getByTestId('line-balance')).toHaveTextContent('Lines €0.30 of €0.30')
+    expect(screen.getByTestId('line-balance')).toHaveTextContent('Adds up')
+  })
+
+  it('shows no balance while the total is blank', async () => {
+    show()
+
+    await userEvent.clear(screen.getByLabelText(/total amount/i))
+
+    expect(screen.queryByTestId('line-balance')).not.toBeInTheDocument()
+  })
+})
+
 describe('An invoice already recorded is flagged at review', () => {
   it('states that the invoice appears to be recorded already, with that purchase date, and still confirms', async () => {
     const occurredAt = '2026-08-29T14:59:22'

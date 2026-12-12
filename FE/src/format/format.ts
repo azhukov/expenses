@@ -87,3 +87,37 @@ const monthName = new Intl.DateTimeFormat(LOCALE, { month: 'long', year: 'numeri
 export function formatMonth(month: CalendarMonth): string {
   return monthName.format(new Date(month.year, month.month - 1, 1))
 }
+
+/** One day's entries, under the heading a reader would give that day. */
+export interface DayGroup<T> {
+  day: string
+  items: T[]
+}
+
+/**
+ * Entries under one heading per calendar day, in the order given — the caller has already put them
+ * most recent first. The day is the local wall-clock day `parseOccurredAt` reads, so a 21:00
+ * purchase stays on the day it was made (D12), and the heading is `describeWhen`'s, so a list says
+ * "Today" exactly where a single entry used to (receipt-design-identity, D4).
+ */
+export function groupByDay<T extends { occurredAt: string }>(
+  items: T[],
+  now: Date = new Date(),
+): DayGroup<T>[] {
+  const groups: DayGroup<T>[] = []
+  let lastKey: string | null = null
+
+  for (const item of items) {
+    const occurred = parseOccurredAt(item.occurredAt)
+    const key = `${occurred.getFullYear()}-${occurred.getMonth()}-${occurred.getDate()}`
+
+    if (key !== lastKey) {
+      groups.push({ day: describeWhen(item.occurredAt, now), items: [] })
+      lastKey = key
+    }
+
+    groups[groups.length - 1].items.push(item)
+  }
+
+  return groups
+}

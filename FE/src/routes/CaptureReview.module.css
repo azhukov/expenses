@@ -1,0 +1,16 @@
+/* Waiting on, or failing to get, the dictionaries: the same frame as the capture screen's own states. */
+.waiting {
+  composes: screen waiting from './Capture.module.css';
+}
+
+.stuck {
+  composes: screen stuck from './Capture.module.css';
+}
+
+.failure {
+  composes: failure from './Capture.module.css';
+}
+
+.retry {
+  composes: retry from './Capture.module.css';
+}

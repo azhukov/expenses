@@ -13,7 +13,7 @@
   padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
   padding-left: calc(var(--space-4) + env(safe-area-inset-left, 0px));
   padding-right: calc(var(--space-4) + env(safe-area-inset-right, 0px));
-  background: rgb(22 24 29 / 0.45);
+  background: var(--colour-scrim);
 }
 
 .dialog {
@@ -28,7 +28,7 @@
 }
 
 .title {
-  font-size: 1.125rem;
+  font-size: var(--text-3);
 }
 
 .choices {
@@ -69,7 +69,7 @@
 .step {
   min-width: 44px;
   min-height: 44px;
-  font-size: 1.25rem;
+  font-size: var(--text-3);
   background: transparent;
   border: 1px solid var(--colour-line);
   border-radius: var(--radius);
@@ -115,29 +115,16 @@
   gap: var(--space-3);
 }
 
-.cancel,
-.confirm {
-  min-width: 44px;
-  min-height: 44px;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius);
-}
-
 .cancel {
-  background: transparent;
-  border: 1px solid var(--colour-line);
+  composes: button button-quiet from global;
 }
 
 /* Nothing is lost by exporting, so the confirm is the accent, not the failure colour of a clear. */
 .confirm {
-  background: var(--colour-accent);
-  color: var(--colour-accent-ink);
-  border: none;
+  composes: button button-primary from global;
 }
 
-.step:disabled,
-.cancel:disabled,
-.confirm:disabled {
+.step:disabled {
   opacity: 0.6;
   cursor: default;
 }

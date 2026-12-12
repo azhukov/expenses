@@ -1,5 +1,21 @@
 .list {
   display: block;
+  background: var(--colour-surface);
+}
+
+/* A day is a group of receipt lines: its heading, then its rows, then a little air. */
+.day + .day {
+  margin-top: var(--space-2);
+}
+
+/* Faded print, sentence case, small: it names the day without competing with the merchants. */
+.heading {
+  padding: var(--space-4) var(--space-4) var(--space-1);
+  padding-left: calc(var(--space-4) + env(safe-area-inset-left, 0px));
+  padding-right: calc(var(--space-4) + env(safe-area-inset-right, 0px));
+  color: var(--colour-ink-muted);
+  font-size: var(--text-1);
+  font-weight: 700;
 }
 
 .note {
@@ -9,11 +25,6 @@
 }
 
 .retry {
-  min-height: 44px;
-  min-width: 44px;
+  composes: button button-quiet from global;
   margin-top: var(--space-3);
-  padding: var(--space-2) var(--space-5);
-  border: 1px solid var(--colour-line);
-  border-radius: var(--radius);
-  background: var(--colour-surface);
 }
