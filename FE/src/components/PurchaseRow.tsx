@@ -1,3 +1,5 @@
+import { Link } from 'react-router'
+
 import { formatAmount } from '../format/format'
 import { merchantLabel } from '../labels/labels'
 import type { MerchantView, PurchaseView } from '../api/types'
@@ -14,22 +16,24 @@ function lineCount(count: number): string {
 }
 
 /**
- * One entry, for recognising a purchase rather than opening it. It is information, not a control:
- * no handler, no tab stop, and nothing that looks pressable, because there is no detail screen to
- * press through to and an affordance that leads nowhere is worse than none.
+ * One entry, for recognising a purchase and opening it. The whole row is the link, so the thumb can
+ * land anywhere on it, and it is reached and followed from the keyboard like any other link
+ * (add-purchase-review-and-edit).
  */
 export function PurchaseRow({ purchase, merchants }: Props) {
   return (
-    <li className={styles.row}>
-      <div className={styles.identity}>
-        <span className={styles.merchant}>{merchantLabel(purchase, merchants)}</span>
-        {/* No day here: the heading above the row says it, once for the whole day. */}
-        <span className={styles.detail}>
-          <span>{lineCount(purchase.expenses.length)}</span>
-          {purchase.hasReceiptImage || purchase.fiscal !== null ? <span>Receipt</span> : null}
-        </span>
-      </div>
-      <span className={styles.amount}>{formatAmount(purchase.amount)}</span>
+    <li>
+      <Link to={`/purchases/${purchase.id}`} className={styles.row}>
+        <div className={styles.identity}>
+          <span className={styles.merchant}>{merchantLabel(purchase, merchants)}</span>
+          {/* No day here: the heading above the row says it, once for the whole day. */}
+          <span className={styles.detail}>
+            <span>{lineCount(purchase.expenses.length)}</span>
+            {purchase.hasReceiptImage || purchase.fiscal !== null ? <span>Receipt</span> : null}
+          </span>
+        </div>
+        <span className={styles.amount}>{formatAmount(purchase.amount)}</span>
+      </Link>
     </li>
   )
 }

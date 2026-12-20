@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider, type UseQueryResult } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { createMemoryRouter, RouterProvider, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LedgerError } from '../api/client'
-import { useCategories, useMerchants, usePurchases } from '../api/queries'
+import { useCategories, useMerchants, usePurchases, useReviewQueue } from '../api/queries'
 import type { ExpenseView, MerchantView, PurchaseView } from '../api/types'
 import { Capture } from './Capture'
 import { Home } from './Home'
@@ -13,6 +13,7 @@ import { Home } from './Home'
 vi.mock('../api/queries', async importOriginal => ({
   ...(await importOriginal<typeof import('../api/queries')>()),
   usePurchases: vi.fn(),
+  useReviewQueue: vi.fn(),
   useMerchants: vi.fn(),
   useCategories: vi.fn(),
 }))
@@ -128,12 +129,22 @@ function givenMerchants(state: Partial<ReferenceQuery>) {
   vi.mocked(useMerchants).mockReturnValue(referenceQuery(state))
 }
 
+function PurchaseRoute() {
+  return <p>Purchase {useParams().id}</p>
+}
+
+function givenReviewQueue(data: PurchaseView[]) {
+  vi.mocked(useReviewQueue).mockReturnValue(purchasesQuery({ data }))
+}
+
 function homeRouter() {
   return createMemoryRouter(
     [
       { path: '/', element: <Home /> },
       { path: '/capture', element: <Capture /> },
       { path: '/settings', element: <p>Settings screen</p> },
+      { path: '/review', element: <p>Review queue</p> },
+      { path: '/purchases/:id', element: <PurchaseRoute /> },
     ],
     { initialEntries: ['/'] },
   )
@@ -157,6 +168,7 @@ beforeEach(() => {
   refetch.mockReset()
   givenPurchases({ data: purchases })
   givenMerchants({ data: merchants })
+  givenReviewQueue([])
   vi.mocked(useCategories).mockReturnValue(referenceQuery({ data: [] }))
 })
 
@@ -176,14 +188,17 @@ describe('Capture is reachable on arrival', () => {
    * used to assert capture was the only control; the units screen added a second one, clearing the
    * ledger a third (add-clear-all-expenses), and exporting it a fourth (add-csv-export). Clearing
    * then moved to the settings screen (receipt-design-identity), which leaves two quiet tools,
-   * Settings and Export, both kept out of the dock.
+   * Settings and Export, both kept out of the dock. The list's entries became links to their
+   * purchases (add-purchase-review-and-edit); they are the list itself, not tools beside capture,
+   * so they are not counted here.
    */
   it('gives no other control the prominence of capture', () => {
     const { container } = renderHome()
 
+    const recent = screen.getByTestId('recent')
     const controls = [
       ...container.querySelectorAll('button, a, input, select, textarea, [role="button"]'),
-    ]
+    ].filter(control => !recent.contains(control))
     const dock = screen.getByTestId('capture-dock')
     const tools = screen.getByRole('navigation')
 
@@ -423,37 +438,48 @@ describe('A purchase carrying a receipt is distinguishable', () => {
   })
 })
 
-describe('Entries are not controls', () => {
-  it('gives no indication that an entry can be activated', () => {
+/*
+ * "Entries are not controls" was removed by add-purchase-review-and-edit: entries were inert because
+ * there was no purchase screen to open, and now there is. Its replacement is below.
+ */
+describe('Entries open the purchase', () => {
+  it('makes every entry a link', () => {
     renderHome()
 
     for (const row of screen.getAllByRole('listitem')) {
-      expect(row).not.toHaveAttribute('role')
-      expect(row).not.toHaveAttribute('tabindex')
-      expect(row.querySelector('button, a')).toBeNull()
+      expect(within(row).getByRole('link')).toBeInTheDocument()
     }
   })
 
-  it('does nothing when an entry is tapped', async () => {
+  it('opens the purchase when an entry is tapped', async () => {
     renderHome()
 
-    const row = screen.getAllByRole('listitem')[0]
-    await userEvent.click(row)
+    await userEvent.click(screen.getByRole('link', { name: /Mercadona/ }))
 
-    expect(screen.getAllByRole('listitem')).toHaveLength(3)
-    expect(screen.getByText('Mercadona')).toBeInTheDocument()
+    expect(await screen.findByText('Purchase 3')).toBeInTheDocument()
+  })
+
+  it('opens the purchase from the keyboard', async () => {
+    renderHome()
+
+    screen.getByRole('link', { name: /Mercadona/ }).focus()
+    await userEvent.keyboard('{Enter}')
+
+    expect(await screen.findByText('Purchase 3')).toBeInTheDocument()
   })
 })
 
 describe('Purchases needing review exist', () => {
-  it('reports how many there are', () => {
-    givenPurchases({
-      data: [
-        purchase({ id: 5, hasReceiptImage: true, extractionState: 'NeedsReview' }),
-        purchase({ id: 6, hasReceiptImage: true, extractionState: 'NeedsReview' }),
-        purchase({ id: 7, hasReceiptImage: true, extractionState: 'Extracted' }),
-      ],
-    })
+  it('reports how many there are, counting one from an earlier month', () => {
+    givenReviewQueue([
+      purchase({ id: 5, hasReceiptImage: true, extractionState: 'NeedsReview' }),
+      purchase({
+        id: 6,
+        occurredAt: '2020-01-15T10:00:00',
+        hasReceiptImage: true,
+        extractionState: 'NeedsReview',
+      }),
+    ])
 
     renderHome()
 
@@ -461,18 +487,31 @@ describe('Purchases needing review exist', () => {
   })
 
   it('names the single one in the singular', () => {
-    givenPurchases({
-      data: [purchase({ id: 5, hasReceiptImage: true, extractionState: 'NeedsReview' })],
-    })
+    givenReviewQueue([purchase({ id: 5, hasReceiptImage: true, extractionState: 'NeedsReview' })])
 
     renderHome()
 
     expect(screen.getByText(/1 receipt needs review/i)).toBeInTheDocument()
   })
+
+  it('opens the review queue from the report', async () => {
+    givenReviewQueue([purchase({ id: 5, hasReceiptImage: true, extractionState: 'NeedsReview' })])
+
+    renderHome()
+    await userEvent.click(screen.getByRole('link', { name: /1 receipt needs review/i }))
+
+    expect(await screen.findByText('Review queue')).toBeInTheDocument()
+  })
 })
 
 describe('Nothing needs review', () => {
   it('shows nothing in its place rather than a zero', () => {
+    // A purchase of this month that needs review is not the queue's concern if the queue is empty:
+    // the count comes from the queue alone, so the two can never disagree.
+    givenPurchases({
+      data: [purchase({ id: 5, hasReceiptImage: true, extractionState: 'NeedsReview' })],
+    })
+
     renderHome()
 
     expect(screen.queryByText(/needs? review/i)).not.toBeInTheDocument()

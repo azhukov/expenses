@@ -12,17 +12,26 @@ interface Props {
   isPending: boolean
   failure: string | null
   onRetry: () => void
+  /** What is said while the list is read. The review queue reads a different list. */
+  loadingMessage?: string
 }
 
 /**
  * The supporting half of the launcher. Every state it can be in — loading, empty, failed — leaves
  * the capture control above it untouched, because capturing does not depend on any of this (D1).
  */
-export function RecentList({ purchases, merchants, isPending, failure, onRetry }: Props) {
+export function RecentList({
+  purchases,
+  merchants,
+  isPending,
+  failure,
+  onRetry,
+  loadingMessage = 'Loading recent purchases…',
+}: Props) {
   if (isPending) {
     return (
       <p className={styles.note} role="status">
-        Loading recent purchases…
+        {loadingMessage}
       </p>
     )
   }

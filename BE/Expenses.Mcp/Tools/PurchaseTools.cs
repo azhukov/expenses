@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Expenses.Application.Dtos;
 using Expenses.Application.Services;
+using Expenses.Domain.Entities;
 using ModelContextProtocol.Server;
 
 namespace Expenses.Mcp.Tools;
@@ -81,15 +82,74 @@ public sealed class PurchaseTools(PurchaseService purchases)
     [Description("""
         Lists purchases in a date range, most recent first. Use it to answer questions about
         spending over a period. Both dates are inclusive; omit them to read the most recent
-        purchases.
+        purchases. Give a state of NeedsReview to find every purchase whose receipt still needs a
+        person to check it, whenever it occurred.
         """)]
     public async Task<IReadOnlyList<PurchaseView>> ListPurchases(
         [Description("Earliest occurrence date to include, inclusive.")] DateOnly? from = null,
         [Description("Latest occurrence date to include, inclusive.")] DateOnly? to = null,
         [Description("How many purchases to skip, for paging.")] int skip = 0,
         [Description("How many purchases to return. At most 200.")] int? take = null,
+        [Description("Only purchases in this extraction state: Extracted, NeedsReview, Failed or Reviewed.")]
+        Purchase.ExtractionState? state = null,
         CancellationToken cancellationToken = default)
-        => await purchases.List(from, to, skip, take, cancellationToken);
+        => await purchases.List(from, to, skip, take, state, cancellationToken);
+
+    [McpServerTool(Name = "update_purchase")]
+    [Description("""
+        Corrects a recorded purchase by stating it whole: its date and time, total, merchant and
+        every expense line, which replace what it held. Use it when the user says a purchase is
+        wrong, or after checking one that needs review. Read it with get_purchase first and send
+        back every line you want kept; a line you leave out is removed, and an omitted merchant is
+        cleared. The receipt image and fiscal invoice are kept. The line amounts must sum exactly to
+        the total. A date, time and amount already held by another purchase is refused, naming it.
+        Revising a purchase that needs review marks it reviewed.
+        """)]
+    public async Task<PurchaseView> UpdatePurchase(
+        [Description("The identifier of the purchase to revise.")] long purchaseId,
+        [Description("When the purchase happened, as local wall-clock time. No timezone is applied.")]
+        DateTime occurredAt,
+        [Description("The total paid.")] decimal amount,
+        [Description("Every line of the purchase as it should now stand. Their amounts must sum to the total.")]
+        IReadOnlyList<ExpenseArgument> expenses,
+        [Description("Where the purchase was made, if known. Omit to clear it.")] MerchantArgument? merchant = null,
+        CancellationToken cancellationToken = default)
+        => await purchases.Update(
+            purchaseId,
+            occurredAt,
+            amount,
+            [.. expenses.Select(expense => expense.ToCommand())],
+            merchant?.ToCommand(),
+            cancellationToken);
+
+    [McpServerTool(Name = "delete_purchase")]
+    [Description("""
+        Deletes one purchase with all of its lines. Deletion is permanent and cannot be undone, so
+        confirm with get_purchase that it is the purchase the user means, and that they want it
+        gone, before calling this. Its receipt image goes too unless another purchase shares it.
+        Categories, units and merchants are kept. Deleting a purchase that no longer exists reports
+        that it was not found.
+        """)]
+    public async Task<DeletePurchaseToolResult> DeletePurchase(
+        [Description("The identifier of the purchase to delete.")] long purchaseId,
+        CancellationToken cancellationToken = default)
+    {
+        await purchases.Delete(purchaseId, cancellationToken);
+
+        return new DeletePurchaseToolResult($"Deleted purchase {purchaseId}.", purchaseId);
+    }
+
+    [McpServerTool(Name = "mark_purchase_reviewed")]
+    [Description("""
+        Accepts a purchase whose receipt needs review exactly as it stands, marking it reviewed. Use
+        it when the user has checked such a purchase and it is right; to correct it instead, use
+        update_purchase, which also marks it reviewed. Only a purchase in NeedsReview can be marked;
+        one already reviewed is left as it is.
+        """)]
+    public async Task<PurchaseView> MarkPurchaseReviewed(
+        [Description("The identifier of the purchase to accept.")] long purchaseId,
+        CancellationToken cancellationToken = default)
+        => await purchases.MarkReviewed(purchaseId, cancellationToken);
 
     [McpServerTool(Name = "count_purchases")]
     [Description("""

@@ -7,8 +7,11 @@
  * travel as their names.
  */
 
-/** Where an attached receipt's extraction has got to. `Pending` and `Extracting` no longer exist. */
-export type ExtractionState = 'Extracted' | 'NeedsReview' | 'Failed'
+/**
+ * Where an attached receipt's extraction has got to. `Pending` and `Extracting` no longer exist.
+ * `Reviewed` is never an extraction outcome: a person reaches it by checking a purchase.
+ */
+export type ExtractionState = 'Extracted' | 'NeedsReview' | 'Failed' | 'Reviewed'
 
 /** One expense line. `discountPercentage` is derived by the backend, never stored. */
 export interface ExpenseView {

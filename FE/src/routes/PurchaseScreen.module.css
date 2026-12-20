@@ -1,0 +1,150 @@
+/*
+ * One purchase as a slip: who, when and how much at the top, what to do about it next, then its
+ * lines, then the receipt they were read from — so the eye can go from a line to the paper and back
+ * by scrolling, on a phone held in one hand.
+ */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  padding-left: calc(var(--space-4) + env(safe-area-inset-left, 0px));
+  padding-right: calc(var(--space-4) + env(safe-area-inset-right, 0px));
+  padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+}
+
+.header {
+  display: flex;
+}
+
+.back {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--colour-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  color: var(--colour-ink-muted);
+}
+
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.merchant {
+  font-size: var(--text-4);
+  overflow-wrap: anywhere;
+}
+
+.when {
+  color: var(--colour-ink-muted);
+}
+
+.amount {
+  font-size: var(--text-4);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+/* The same quiet amber the home screen's review banner uses: noticed, not alarming. */
+.review {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--colour-attention-surface);
+  color: var(--colour-attention);
+}
+
+.reviewed {
+  color: var(--colour-ink-muted);
+}
+
+.failure {
+  color: var(--colour-failure);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.primary {
+  composes: button button-primary from global;
+}
+
+.quiet {
+  composes: button button-quiet from global;
+}
+
+/* Outlined rather than filled: it only opens the confirmation, which carries the filled red. */
+.danger {
+  composes: button button-quiet from global;
+  margin-left: auto;
+  color: var(--colour-failure);
+}
+
+.lines {
+  background: var(--colour-surface);
+  border-radius: var(--radius);
+}
+
+.line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--colour-line);
+}
+
+.line:last-child {
+  border-bottom: 0;
+}
+
+.what {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.description {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  color: var(--colour-ink-muted);
+  font-size: var(--text-1);
+}
+
+.lineAmount {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.receipt {
+  margin: 0;
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+  background: var(--colour-surface);
+}

@@ -44,17 +44,6 @@ export function monthTotal(purchases: PurchaseView[], now: Date = new Date()): n
   return Math.round(total * 100) / 100
 }
 
-/**
- * How many receipts in the month still need a person to look at them. Scoped to the month because
- * that is what was read: a receipt needing review older than the current month is not counted, and
- * that is accepted rather than hidden (D5).
- */
-export function reviewCount(purchases: PurchaseView[], now: Date = new Date()): number {
-  return purchases.filter(
-    purchase => purchase.extractionState === 'NeedsReview' && occurredInMonth(purchase, now),
-  ).length
-}
-
 /** The few most recent, most recent first. Sorted here rather than trusted, then cut. */
 export function recentPurchases(purchases: PurchaseView[]): PurchaseView[] {
   return [...purchases]

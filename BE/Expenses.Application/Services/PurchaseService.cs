@@ -54,6 +54,16 @@ public sealed class PurchaseService(
                 "A capture is confirmed by the temporary key of its image or by the fiscal QR payload it was read from.");
         }
 
+        // Reviewed is where a person's review leaves a purchase; extraction never reaches it, so no
+        // capture can have reported it (add-purchase-review-and-edit, D5).
+        if (capture is { State: Purchase.ExtractionState.Reviewed })
+        {
+            throw ExpensesException.For(
+                ApplicationErrors.CaptureStateInvalid,
+                "A capture reports Extracted, NeedsReview or Failed; Reviewed is reached only by reviewing a recorded purchase.",
+                ("state", capture.State.ToString()));
+        }
+
         var resolvedOccurredAt = ResolveOccurrence(occurredAt, capture);
 
         // The fast path: one round trip, a clean result, and no exception used as control flow.
@@ -145,6 +155,185 @@ public sealed class PurchaseService(
         };
     }
 
+    /// <summary>
+    /// Revises a purchase as a whole: occurrence, amount, merchant and lines are replaced together,
+    /// under every rule recording applies (D1, D3 of add-purchase-review-and-edit). An omitted
+    /// merchant leaves the purchase with none; the receipt and fiscal invoice are kept. An unknown
+    /// <paramref name="id"/> is <see cref="ApplicationErrors.PurchaseNotFound"/>. An occurrence and
+    /// amount held by a different purchase is <see cref="ApplicationErrors.PurchaseOccurrenceConflict"/>,
+    /// naming it in <c>conflictingPurchaseId</c>, whether the query finds it first or the unique index
+    /// does at save; unlike recording, it is never absorbed. A revision is a person's review, so a
+    /// purchase in NeedsReview moves to Reviewed.
+    /// </summary>
+    public async Task<PurchaseView> Update(
+        long id,
+        DateTime occurredAt,
+        decimal amount,
+        IReadOnlyList<ExpenseCommand> expenses,
+        MerchantCommand? merchant = null,
+        CancellationToken cancellationToken = default)
+    {
+        var purchase = await purchases.Require(id, cancellationToken);
+
+        if (expenses.Count == 0)
+        {
+            throw ExpensesException.For(
+                ApplicationErrors.PurchaseNoExpenses,
+                "A purchase requires at least one expense.");
+        }
+
+        var revisedOccurredAt = DateTime.SpecifyKind(occurredAt, DateTimeKind.Unspecified);
+
+        // The fast path, as for recording, except that a match is a refusal: the person is editing
+        // this purchase, and folding it silently into another would lose what they just typed.
+        if (await purchases.FindOtherByOccurrenceAndAmount(revisedOccurredAt, amount, id, cancellationToken) is { } other)
+        {
+            throw OccurrenceConflict(other, revisedOccurredAt, amount);
+        }
+
+        HashSet<(string Printed, long UnitId)> carried =
+        [
+            .. purchase.Expenses
+                .Where(expense => expense.UnitId.HasValue)
+                .Select(expense => (Printed: UnitText.Normalise(expense.UnitRaw), UnitId: expense.UnitId!.Value))
+                .Where(pair => pair.Printed is not null)
+                .Select(pair => (pair.Printed!, pair.UnitId)),
+        ];
+
+        var lines = await ExpenseAssembly.Build(
+            expenses,
+            categories,
+            units,
+            aliases,
+            cancellationToken,
+            carried: carried);
+        Reconcile(amount, lines);
+
+        var resolvedMerchant = merchant is { } named
+            ? await merchants.Resolve(named.Text, named.TaxId, cancellationToken)
+            : null;
+
+        try
+        {
+            purchase.Revise(revisedOccurredAt, amount, lines, resolvedMerchant?.Merchant.Id, merchant?.Text);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+        {
+            throw DomainErrorTranslation.Purchase(exception);
+        }
+
+        try
+        {
+            await unitOfWork.SaveChanges(cancellationToken);
+        }
+        catch (DuplicatePurchaseException)
+        {
+            // Another writer took the pair between the query above and this update; the index
+            // decided, and the loser is told who won exactly as the fast path would have told it.
+            var winner = await purchases.FindOtherByOccurrenceAndAmount(revisedOccurredAt, amount, id, cancellationToken);
+
+            throw OccurrenceConflict(winner, revisedOccurredAt, amount);
+        }
+
+        return PurchaseView.Of(purchase);
+    }
+
+    /// <summary>
+    /// Deletes one purchase with its lines, receipt reference and fiscal identity. An unknown
+    /// <paramref name="id"/>, a repeat included, is <see cref="ApplicationErrors.PurchaseNotFound"/>.
+    /// After the delete commits, candidates held for it are discarded and its receipt file is removed
+    /// when no remaining purchase shares it — the reference first, then the file, as for clearing
+    /// (D3 of add-purchase-review-and-edit). A file that cannot be removed does not fail the delete,
+    /// which has happened; it is left unreferenced and safe to discard.
+    /// </summary>
+    public async Task Delete(long id, CancellationToken cancellationToken = default)
+    {
+        var purchase = await purchases.Require(id, cancellationToken);
+        string? storageKey = purchase.Receipt?.StorageKey;
+
+        purchases.Remove(purchase);
+        await unitOfWork.SaveChanges(cancellationToken);
+        await candidates.Discard(id, cancellationToken);
+
+        if (storageKey is not null)
+        {
+            // Not reported: a single delete answers with no body, and what is left behind is
+            // unreferenced and safe to discard.
+            await DisposeUnreferenced([storageKey], cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// A person accepting a purchase extraction was unsure of, unchanged: NeedsReview becomes
+    /// Reviewed, and a purchase already Reviewed is left as it is. Any other state, or none, is
+    /// <see cref="ApplicationErrors.PurchaseReviewNotAwaiting"/> naming the state found
+    /// (D3 of add-purchase-review-and-edit).
+    /// </summary>
+    public async Task<PurchaseView> MarkReviewed(long id, CancellationToken cancellationToken = default)
+    {
+        var purchase = await purchases.Require(id, cancellationToken);
+
+        try
+        {
+            purchase.MarkReviewed();
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw ExpensesException.For(
+                ApplicationErrors.PurchaseReviewNotAwaiting,
+                exception.Message,
+                ("extractionState", purchase.Extraction?.ToString()));
+        }
+
+        await unitOfWork.SaveChanges(cancellationToken);
+
+        return PurchaseView.Of(purchase);
+    }
+
+    /// <summary>
+    /// Removes each file no purchase references any more, once the deletes that dropped the
+    /// references have committed: whatever happens here can only leave an unreferenced file, never a
+    /// reference to an absent one (D11). The re-count protects a file a purchase recorded since has
+    /// already started to share again. Returns the files that could not be removed: the purchases
+    /// are already gone, so failing now would report an error for a delete that happened, and the
+    /// leftovers are unreferenced and safe to discard.
+    /// </summary>
+    private async Task<List<string>> DisposeUnreferenced(
+        IEnumerable<string> storageKeys,
+        CancellationToken cancellationToken)
+    {
+        List<string> notRemoved = [];
+
+        foreach (string storageKey in storageKeys)
+        {
+            if (await purchases.CountByReceiptStorageKey(storageKey, cancellationToken) > 0)
+            {
+                continue;
+            }
+
+            try
+            {
+                await images.Delete(storageKey, cancellationToken);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                notRemoved.Add(storageKey);
+            }
+        }
+
+        return notRemoved;
+    }
+
+    private static ExpensesException OccurrenceConflict(Purchase? other, DateTime occurredAt, decimal amount)
+        => ExpensesException.For(
+            ApplicationErrors.PurchaseOccurrenceConflict,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"Purchase {other?.Id} already occurred at {occurredAt:yyyy-MM-dd HH:mm} for {amount}. Nothing was changed."),
+            ("conflictingPurchaseId", other?.Id),
+            ("occurredAt", occurredAt),
+            ("amount", amount));
+
     /// <summary>Returns one purchase with its expense lines, merchant and derived saving.</summary>
     public async Task<PurchaseView> Get(long id, CancellationToken cancellationToken = default)
     {
@@ -211,29 +400,7 @@ public sealed class PurchaseService(
             await candidates.Discard(id, cancellationToken);
         }
 
-        // The references are gone and committed, so whatever happens below can only leave an
-        // unreferenced file, never a reference to an absent one (D11). The re-count protects a file
-        // a purchase recorded right after the clear has already started to share again.
-        List<string> notRemoved = [];
-
-        foreach (string storageKey in outcome.ReceiptStorageKeys)
-        {
-            if (await purchases.CountByReceiptStorageKey(storageKey, cancellationToken) > 0)
-            {
-                continue;
-            }
-
-            try
-            {
-                await images.Delete(storageKey, cancellationToken);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                // The ledger is already cleared; failing now would report an error for a clear that
-                // happened. The leftover is unreferenced and safe to discard, so it is reported.
-                notRemoved.Add(storageKey);
-            }
-        }
+        var notRemoved = await DisposeUnreferenced(outcome.ReceiptStorageKeys, cancellationToken);
 
         return new ClearLedgerResult(outcome.CountBefore, notRemoved);
     }
@@ -244,6 +411,7 @@ public sealed class PurchaseService(
         DateOnly? to = null,
         int skip = 0,
         int? take = null,
+        Purchase.ExtractionState? state = null,
         CancellationToken cancellationToken = default)
     {
         int resolvedTake = take ?? DefaultPageSize;
@@ -269,7 +437,7 @@ public sealed class PurchaseService(
         // Both bounds are inclusive dates, as a user reads them; the repository turns the upper
         // bound into an exclusive instant so that a purchase late on the last day is included.
         var listed = await purchases.List(
-            new PurchaseListQuery(from, to, skip, resolvedTake),
+            new PurchaseListQuery(from, to, skip, resolvedTake, state),
             cancellationToken);
 
         return [.. listed.Select(purchase => PurchaseView.Of(purchase))];

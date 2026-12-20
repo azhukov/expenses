@@ -50,6 +50,8 @@ public static class ApplicationErrors
     public const string PurchaseClearExpectedCountRequired = "purchase.clear.expected_count_required";
     public const string PurchaseClearExpectedCountInvalid = "purchase.clear.expected_count_invalid";
     public const string PurchaseClearCountMismatch = "purchase.clear.count_mismatch";
+    public const string PurchaseOccurrenceConflict = "purchase.occurrence_conflict";
+    public const string PurchaseReviewNotAwaiting = "purchase.review.not_awaiting";
 
     public const string CategoryNotFound = "category.not_found";
     public const string CategoryDuplicateCode = "category.duplicate_code";
@@ -79,6 +81,7 @@ public static class ApplicationErrors
     public const string ReceiptFiscalPayloadRequired = "receipt_image.fiscal_payload_required";
     public const string CaptureNotFound = "capture.not_found";
     public const string CaptureIdentityRequired = "capture.identity_required";
+    public const string CaptureStateInvalid = "capture.state_invalid";
 
     public const string ListingPageSizeInvalid = "listing.page_size_invalid";
     public const string ListingRangeInvalid = "listing.range_invalid";

@@ -372,6 +372,15 @@ public sealed class ReceiptService(
             await candidates.Replace(purchase.Id, result, cancellationToken);
         }
 
+        // A reviewed purchase's state describes expenses a person checked, and a re-run does not
+        // touch those: it only offers new candidates beside them (add-purchase-review-and-edit, D5).
+        if (purchase.Extraction == Purchase.ExtractionState.Reviewed)
+        {
+            await unitOfWork.SaveChanges(cancellationToken);
+
+            return ReceiptView.Of(purchase, Purchase.ExtractionState.Reviewed);
+        }
+
         purchase.TransitionExtraction(state, outcome.FailureReason);
         await unitOfWork.SaveChanges(cancellationToken);
 

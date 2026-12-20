@@ -65,6 +65,8 @@ public sealed record ExtractionToolResult(
                 $"Extraction read {view.Result?.Candidates.Count ?? 0} lines but the result needs a human eye.",
             Purchase.ExtractionState.Failed =>
                 $"Extraction failed: {view.Receipt.FailureReason}",
+            Purchase.ExtractionState.Reviewed =>
+                "A person has checked this purchase's lines against the receipt; they stand as reviewed.",
             _ => "The extraction state is unknown.",
         };
 

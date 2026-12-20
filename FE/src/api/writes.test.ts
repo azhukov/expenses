@@ -6,8 +6,11 @@ import {
   captureFiscal,
   captureReceipt,
   clearLedger,
+  deletePurchase,
+  markPurchaseReviewed,
   recordPurchase,
   removeUnitAlias,
+  updatePurchase,
 } from './writes'
 
 const fetchMock = vi.fn()
@@ -358,5 +361,93 @@ describe('Clearing the ledger', () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
 
     await expect(clearLedger(1)).rejects.toThrow('The ledger could not be reached.')
+  })
+})
+
+describe('Revising a purchase', () => {
+  const revision = {
+    occurredAt: '2026-08-18T09:00',
+    amount: 13.1,
+    merchant: null,
+    expenses: [{ description: 'Bread', amount: 13.1, quantity: 1, unitCode: 'PCS' }],
+  }
+
+  it('puts the whole purchase as JSON to its own address', async () => {
+    respondWith({ id: 42, amount: 13.1 }, { ok: true, status: 200 })
+
+    await expect(updatePurchase(42, revision)).resolves.toEqual({ id: 42, amount: 13.1 })
+
+    const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(path).toBe('http://ledger.test:9000/purchases/42')
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(init.body as string)).toEqual(revision)
+  })
+
+  it('carries the purchase a revision collided with, as the ledger named it', async () => {
+    respondWith(
+      {
+        code: 'purchase.occurrence_conflict',
+        message: 'Purchase 7 already occurred at 2026-08-18 09:00 for 13.10. Nothing was changed.',
+        fields: { conflictingPurchaseId: 7 },
+      },
+      { ok: false, status: 409 },
+    )
+
+    const failure = (await updatePurchase(42, revision).catch(
+      (error: unknown) => error,
+    )) as LedgerError
+
+    expect(failure).toBeInstanceOf(LedgerError)
+    expect(failure.code).toBe('purchase.occurrence_conflict')
+    expect(failure.fields.conflictingPurchaseId).toBe(7)
+  })
+})
+
+describe('Deleting a purchase', () => {
+  it('sends a DELETE to its own address and expects no body back', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 204,
+      json: async () => Promise.reject(new Error('no body')),
+    })
+
+    await expect(deletePurchase(42)).resolves.toBeUndefined()
+
+    const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(path).toBe('http://ledger.test:9000/purchases/42')
+    expect(init.method).toBe('DELETE')
+  })
+
+  it('surfaces a purchase that is already gone', async () => {
+    respondWith(
+      {
+        code: 'purchase.not_found',
+        message: 'There is no purchase with identifier 42.',
+        fields: {},
+      },
+      { ok: false, status: 404 },
+    )
+
+    const failure = (await deletePurchase(42).catch((error: unknown) => error)) as LedgerError
+
+    expect(failure.code).toBe('purchase.not_found')
+  })
+
+  it('reports a ledger it could not reach', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
+
+    await expect(deletePurchase(42)).rejects.toThrow('The ledger could not be reached.')
+  })
+})
+
+describe('Accepting a purchase as it stands', () => {
+  it("posts to the purchase's reviewed address and returns the purchase", async () => {
+    respondWith({ id: 42, extractionState: 'Reviewed' }, { ok: true, status: 200 })
+
+    await expect(markPurchaseReviewed(42)).resolves.toEqual({ id: 42, extractionState: 'Reviewed' })
+
+    const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(path).toBe('http://ledger.test:9000/purchases/42/reviewed')
+    expect(init.method).toBe('POST')
   })
 })

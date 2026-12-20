@@ -7,7 +7,10 @@ using Expenses.Domain.Entities;
 
 namespace Expenses.Application.Tests.Receipts;
 
-/// <summary>Scenarios from receipt-ingestion: "Extraction can be re-run".</summary>
+/// <summary>
+/// Scenarios from receipt-ingestion: "Extraction can be re-run"; and from add-purchase-review-and-edit,
+/// "A reviewed purchase stays reviewed through a re-run" ("Re-running a reviewed purchase").
+/// </summary>
 public sealed class RerunExtractionTests
 {
     private static readonly DateTime s_occurred = new(2026, 8, 24, 12, 50, 8, DateTimeKind.Unspecified);
@@ -101,6 +104,18 @@ public sealed class RerunExtractionTests
         Assert.Null(fiscal.LastRequest?.Image);
         Assert.Equal(0, vision.Runs);
         Assert.Null(extracted.ContentType);
+    }
+
+    [Fact]
+    public async Task Re_running_a_reviewed_purchase()
+    {
+        var purchase = GivenPurchaseWithReceipt(Purchase.ExtractionState.Reviewed);
+
+        var rerun = await Subject(FakeStep.Producing("vision", Results.Failing("vision"))).RerunExtraction(purchase.Id);
+
+        Assert.NotNull(await _ledger.FindLatest(purchase.Id));
+        Assert.Equal(Purchase.ExtractionState.Reviewed, purchase.Extraction);
+        Assert.Equal(Purchase.ExtractionState.Reviewed, rerun.State);
     }
 
     private ReceiptService Subject(params IExtractionStep[] steps)

@@ -16,6 +16,8 @@ internal sealed class ExpensesUnitOfWork(ExpensesDbContext context) : IUnitOfWor
 
     public async Task SaveChanges(CancellationToken cancellationToken = default)
     {
+        DeleteDroppedExpenses();
+
         try
         {
             await context.SaveChangesAsync(cancellationToken);
@@ -43,6 +45,25 @@ internal sealed class ExpensesUnitOfWork(ExpensesDbContext context) : IUnitOfWor
                 losing?.OccurredAt ?? default,
                 losing?.Amount ?? default,
                 exception);
+        }
+    }
+
+    /// <summary>
+    /// A line a purchase no longer holds is gone, not detached. <c>purchase_id</c> is nullable, so EF
+    /// reads the relationship as optional and would only null the key of a line dropped from
+    /// <see cref="Purchase.Expenses"/>, leaving a row no purchase owns. An expense has no life of its
+    /// own (D2), so every such line is deleted instead (D10 of add-purchase-review-and-edit).
+    /// </summary>
+    private void DeleteDroppedExpenses()
+    {
+        context.ChangeTracker.DetectChanges();
+
+        foreach (var entry in context.ChangeTracker.Entries<Expense>())
+        {
+            if (entry.State == EntityState.Modified && entry.Property("PurchaseId").CurrentValue is null)
+            {
+                entry.State = EntityState.Deleted;
+            }
         }
     }
 }

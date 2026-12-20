@@ -1,5 +1,6 @@
 using Expenses.Application.Dtos;
 using Expenses.Application.Services;
+using Expenses.Domain.Entities;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Expenses.Api.Controllers;
@@ -49,7 +50,10 @@ public sealed class PurchasesController : ControllerBase
         [FromServices] PurchaseService purchases,
         CancellationToken cancellationToken) => Ok(await purchases.Get(id, cancellationToken));
 
-    /// <summary>Lists purchases in an occurrence date range, most recent first.</summary>
+    /// <summary>
+    /// Lists purchases in an occurrence date range, most recent first. A <c>state</c> keeps only
+    /// purchases in that extraction state, across every date unless a range is also given.
+    /// </summary>
     [HttpGet]
     [EndpointName("ListPurchases")]
     public async Task<ActionResult<IReadOnlyList<PurchaseView>>> List(
@@ -57,8 +61,53 @@ public sealed class PurchasesController : ControllerBase
         [FromQuery] DateOnly? to,
         [FromQuery] int? skip,
         [FromQuery] int? take,
+        [FromQuery] Purchase.ExtractionState? state,
         [FromServices] PurchaseService purchases,
-        CancellationToken cancellationToken) => Ok(await purchases.List(from, to, skip ?? 0, take, cancellationToken));
+        CancellationToken cancellationToken) => Ok(await purchases.List(from, to, skip ?? 0, take, state, cancellationToken));
+
+    /// <summary>
+    /// Revises a purchase as a whole: occurrence, amount, merchant and lines are replaced together.
+    /// The receipt and fiscal identity are kept (D1 of add-purchase-review-and-edit).
+    /// </summary>
+    [HttpPut("{id:long}")]
+    [EndpointName("UpdatePurchase")]
+    public async Task<ActionResult<PurchaseView>> Update(
+        long id,
+        UpdatePurchaseRequest request,
+        [FromServices] PurchaseService purchases,
+        CancellationToken cancellationToken)
+    {
+        RequestGuards.RejectDiscountPercentage(request.Expenses);
+
+        return Ok(await purchases.Update(
+            id,
+            request.OccurredAt,
+            request.Amount,
+            [.. request.Expenses.Select(expense => expense.ToCommand())],
+            request.Merchant?.ToCommand(),
+            cancellationToken));
+    }
+
+    /// <summary>Deletes one purchase. A repeat finds nothing to delete and says so with a 404.</summary>
+    [HttpDelete("{id:long}")]
+    [EndpointName("DeletePurchase")]
+    public async Task<IActionResult> Delete(
+        long id,
+        [FromServices] PurchaseService purchases,
+        CancellationToken cancellationToken)
+    {
+        await purchases.Delete(id, cancellationToken);
+
+        return NoContent();
+    }
+
+    /// <summary>Accepts a purchase that needs review as it stands, moving it to Reviewed.</summary>
+    [HttpPost("{id:long}/reviewed")]
+    [EndpointName("MarkPurchaseReviewed")]
+    public async Task<ActionResult<PurchaseView>> MarkReviewed(
+        long id,
+        [FromServices] PurchaseService purchases,
+        CancellationToken cancellationToken) => Ok(await purchases.MarkReviewed(id, cancellationToken));
 
     /// <summary>
     /// The ledger as a CSV file, for every purchase or an inclusive date range (D4 of add-csv-export).

@@ -2,12 +2,13 @@ import { render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { useCategories, useMerchants, usePurchases } from '../api/queries'
+import { useCategories, useMerchants, usePurchases, useReviewQueue } from '../api/queries'
 import type { PurchaseView } from '../api/types'
 import { Home } from './Home'
 
 vi.mock('../api/queries', () => ({
   usePurchases: vi.fn(),
+  useReviewQueue: vi.fn(),
   useMerchants: vi.fn(),
   useCategories: vi.fn(),
 }))
@@ -44,6 +45,7 @@ function query(state: Record<string, unknown>) {
 
 beforeEach(() => {
   vi.mocked(usePurchases).mockReturnValue(query({ data: purchases }))
+  vi.mocked(useReviewQueue).mockReturnValue(query({ data: [] }))
   vi.mocked(useMerchants).mockReturnValue(query({ data: [] }))
   vi.mocked(useCategories).mockReturnValue(query({ data: [] }))
 })

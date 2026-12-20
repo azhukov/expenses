@@ -92,9 +92,13 @@ public sealed class McpAdapterTests(PostgresFixture postgres) : IAsyncLifetime
         var names = (await _mcp.Client.ListToolsAsync()).Select(tool => tool.Name).ToList();
 
         Assert.Contains("count_purchases", names);
-        Assert.DoesNotContain(names, name =>
-            name.Contains("delete", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("clear", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(names, name => name.Contains("clear", StringComparison.OrdinalIgnoreCase));
+
+        // Deleting one purchase by its identifier is offered (add-purchase-review-and-edit); a tool
+        // that deletes in bulk is not. delete_purchase is the only deleting tool there may be.
+        Assert.Equal(
+            ["delete_purchase"],
+            names.Where(name => name.Contains("delete", StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>

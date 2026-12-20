@@ -21,6 +21,19 @@ internal sealed class PurchaseRepository(ExpensesDbContext context) : IPurchaseR
             purchase => purchase.OccurredAt == occurredAt && purchase.Amount == amount,
             cancellationToken);
 
+    /// <remarks>Expense lines go by the cascade on their foreign key; the receipt reference and the
+    /// fiscal identity are columns of the row itself.</remarks>
+    public void Remove(Purchase purchase) => context.Purchases.Remove(purchase);
+
+    public async Task<Purchase?> FindOtherByOccurrenceAndAmount(
+        DateTime occurredAt,
+        decimal amount,
+        long exceptId,
+        CancellationToken cancellationToken = default)
+        => await context.Purchases.FirstOrDefaultAsync(
+            purchase => purchase.Id != exceptId && purchase.OccurredAt == occurredAt && purchase.Amount == amount,
+            cancellationToken);
+
     /// <summary>
     /// Byte-identical receipts share one file, so removing one purchase's receipt must not remove
     /// a file another purchase is still showing (D11). The index on the storage key is what makes
@@ -50,6 +63,7 @@ internal sealed class PurchaseRepository(ExpensesDbContext context) : IPurchaseR
         PurchaseListQuery query,
         CancellationToken cancellationToken = default)
         => await InRange(context.Purchases, query.From, query.To)
+            .Where(purchase => query.State == null || purchase.Extraction == query.State)
             .OrderByDescending(purchase => purchase.OccurredAt)
             .ThenByDescending(purchase => purchase.Id)
             .Skip(query.Skip)

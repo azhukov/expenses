@@ -11,7 +11,6 @@ import {
   nextMonth,
   previousMonth,
   recentPurchases,
-  reviewCount,
 } from './month'
 
 function purchase(
@@ -84,26 +83,6 @@ describe('No purchases this month', () => {
 
   it('totals zero when every purchase read fell outside the month', () => {
     expect(monthTotal([purchase(1, '2026-08-31T23:45:00', 100)], now)).toBe(0)
-  })
-})
-
-describe('Purchases needing review exist', () => {
-  it('counts only purchases whose extraction needs review', () => {
-    expect(reviewCount(month, now)).toBe(2)
-  })
-})
-
-describe('Nothing needs review', () => {
-  it('counts zero when no purchase in the month needs review', () => {
-    expect(reviewCount([purchase(3, '2026-09-10T09:00:00', 30.25, 'Extracted')], now)).toBe(0)
-  })
-
-  it('counts zero when the month is empty', () => {
-    expect(reviewCount([], now)).toBe(0)
-  })
-
-  it('does not count a purchase needing review from an earlier month', () => {
-    expect(reviewCount([purchase(1, '2026-08-31T23:45:00', 100, 'NeedsReview')], now)).toBe(0)
   })
 })
 

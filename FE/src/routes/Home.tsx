@@ -2,13 +2,13 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 
 import { LedgerError } from '../api/client'
-import { useMerchants, usePurchases } from '../api/queries'
+import { useMerchants, usePurchases, useReviewQueue } from '../api/queries'
 import { CaptureControl } from '../capture/CaptureControl'
 import { ExportDialog } from '../components/ExportDialog'
 import { MonthHeader } from '../components/MonthHeader'
 import { RecentList } from '../components/RecentList'
 import { ReviewBanner } from '../components/ReviewBanner'
-import { currentMonthRange, monthTotal, recentPurchases, reviewCount } from '../month/month'
+import { currentMonthRange, monthTotal, recentPurchases } from '../month/month'
 
 import styles from './Home.module.css'
 
@@ -20,14 +20,17 @@ function messageOf(error: unknown): string {
  * A launcher, not a dashboard. Capture is the point of the screen; the month's figures and the
  * recent few are what make it possible to tell whether a purchase was already logged (D1).
  *
- * One request answers all three questions: the total, the review count and the recent slice are
- * derived from the same month response (D5). The merchant dictionary is a separate query on
- * purpose — its failure degrades a row to what the receipt printed, and must not fail the page (D6).
+ * One request answers two of its questions: the total and the recent slice are derived from the same
+ * month response (D5). The review count is the review queue's own length, across every month, so
+ * the banner and the queue it opens can never disagree (add-purchase-review-and-edit). The merchant
+ * dictionary is a separate query on purpose — its failure degrades a row to what the receipt
+ * printed, and must not fail the page (D6).
  */
 export function Home() {
   const range = useMemo(() => currentMonthRange(), [])
   const purchases = usePurchases(range)
   const merchants = useMerchants()
+  const reviewQueue = useReviewQueue()
   const [isExporting, setIsExporting] = useState(false)
 
   const month = purchases.data ?? []
@@ -48,7 +51,8 @@ export function Home() {
         </button>
       </nav>
 
-      <ReviewBanner count={reviewCount(month)} />
+      {/* A queue that cannot be read reports nothing here: the banner is a reminder, not a page. */}
+      <ReviewBanner count={reviewQueue.data?.length ?? 0} />
 
       <main className={styles.recent} data-testid="recent">
         <RecentList

@@ -16,7 +16,8 @@ namespace Expenses.Application.Tests.Purchases;
 /// rejected save teaches nothing", "History is not re-matched", "An inferred unit confirmed
 /// untouched teaches nothing", "An inferred unit confirmed unedited from candidates teaches
 /// nothing", "A unit chosen in place of an inferred one is learned", "Marking a unit as inferred
-/// does not supply one". From receipt-ingestion: "A receipt whose units all match can be confirmed
+/// does not supply one"; and from add-purchase-review-and-edit, "A revision teaches only pairings the
+/// purchase did not carry": "An unchanged pairing teaches nothing", "A changed unit is learned". From receipt-ingestion: "A receipt whose units all match can be confirmed
 /// unchanged", "A receipt with inferred units can be confirmed unchanged".
 /// </summary>
 public sealed class UnitLearningTests
@@ -302,6 +303,75 @@ public sealed class UnitLearningTests
         Assert.Equal(["PCS", "PCS", "KG"], confirmed.Expenses.Select(expense => CodeOf(expense.UnitId)));
         Assert.Equal(["kom"], _ledger.UnitAliases.Select(alias => alias.Alias));
     }
+
+    // ---- Learning in a revision ----------------------------------------------
+
+    [Fact]
+    public async Task An_unchanged_pairing_teaches_nothing()
+    {
+        var purchase = GivenPurchaseWithLine("Pfand", _piece);
+
+        await Purchases.Update(
+            purchase.Id,
+            s_occurred,
+            0.50m,
+            [new ExpenseCommand("PFAND", 0.50m, Quantity: 1m, UnitCode: "PCS", UnitRaw: "Pfand")]);
+
+        Assert.Null(AliasOf("pfand"));
+    }
+
+    [Fact]
+    public async Task A_changed_unit_is_learned()
+    {
+        var litre = _ledger.Given(Unit.Create("L", "Litre", "l", Unit.UnitKind.Volume));
+        var purchase = GivenPurchaseWithLine("LIT", _kilogram);
+
+        await Purchases.Update(
+            purchase.Id,
+            s_occurred,
+            0.50m,
+            [new ExpenseCommand("PFAND", 0.50m, Quantity: 1m, UnitCode: "L", UnitRaw: "LIT")]);
+
+        Assert.Equal(litre.Id, AliasOf("lit"));
+    }
+
+    [Fact]
+    public async Task A_line_added_in_a_revision_teaches_as_recording_does()
+    {
+        var purchase = GivenPurchaseWithLine("Pfand", _piece);
+
+        await Purchases.Update(
+            purchase.Id,
+            s_occurred,
+            1.50m,
+            [
+                new ExpenseCommand("PFAND", 0.50m, Quantity: 1m, UnitCode: "PCS", UnitRaw: "Pfand"),
+                new ExpenseCommand("KESA", 1.00m, Quantity: 1m, UnitCode: "PACK", UnitRaw: "kut"),
+            ]);
+
+        Assert.Equal(_pack.Id, AliasOf("kut"));
+        Assert.Null(AliasOf("pfand"));
+    }
+
+    [Fact]
+    public async Task A_rejected_revision_teaches_nothing()
+    {
+        var purchase = GivenPurchaseWithLine("Pfand", _piece);
+
+        await Assert.ThrowsAsync<ExpensesException>(() => Purchases.Update(
+            purchase.Id,
+            s_occurred,
+            9.99m,
+            [new ExpenseCommand("KESA", 1.00m, Quantity: 1m, UnitCode: "PACK", UnitRaw: "kut")]));
+
+        Assert.Null(AliasOf("kut"));
+    }
+
+    private Purchase GivenPurchaseWithLine(string unitRaw, Unit unit)
+        => _ledger.Given(Purchase.Record(
+            s_occurred,
+            0.50m,
+            [Expense.Record("PFAND", 0.50m, quantity: 1m, unitId: unit.Id, unitRaw: unitRaw)]));
 
     private Purchase GivenExtractedPurchase(ExtractionCandidate candidate)
     {

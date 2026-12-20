@@ -10,16 +10,24 @@ export class LedgerError extends Error {
   readonly code: string | null
   readonly status: number | null
   readonly correlationId: string | null
+  /** The values the ledger named with its error — which purchase collided, say. Empty otherwise. */
+  readonly fields: Record<string, unknown>
 
   constructor(
     message: string,
-    options: { code?: string | null; status?: number | null; correlationId?: string | null } = {},
+    options: {
+      code?: string | null
+      status?: number | null
+      correlationId?: string | null
+      fields?: Record<string, unknown>
+    } = {},
   ) {
     super(message)
     this.name = 'LedgerError'
     this.code = options.code ?? null
     this.status = options.status ?? null
     this.correlationId = options.correlationId ?? null
+    this.fields = options.fields ?? {}
   }
 }
 
@@ -113,6 +121,7 @@ export async function failureOf(response: Response): Promise<LedgerError> {
       code: body.code,
       status: response.status,
       correlationId: body.correlationId ?? null,
+      fields: body.fields ?? {},
     })
   }
 

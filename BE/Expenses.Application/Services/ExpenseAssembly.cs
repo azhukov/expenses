@@ -19,7 +19,8 @@ internal static class ExpenseAssembly
         IUnitRepository units,
         IUnitAliasRepository aliases,
         CancellationToken cancellationToken,
-        List<string>? warnings = null)
+        List<string>? warnings = null,
+        IReadOnlySet<(string Printed, long UnitId)>? carried = null)
     {
         var lines = new List<Expense>(commands.Count);
 
@@ -53,10 +54,15 @@ internal static class ExpenseAssembly
             // re-points a rule every later receipt relies on. Tracked rather than saved, so it
             // commits with the expense or not at all (D16). A unit still as guessed from the
             // quantity is no one's statement, so it teaches nothing (default-unit-from-quantity, D3).
+            //
+            // In a revision, a pairing the purchase already carried is the purchase as it was, not a
+            // new statement: its unit may have been a guess no one ever confirmed, and the line does
+            // not say so any more (add-purchase-review-and-edit, D4).
             if (lookup is not null
                 && !command.UnitInferred
                 && UnitText.Normalise(command.UnitRaw) is { } printed
-                && !lookup.IsKnown(printed))
+                && !lookup.IsKnown(printed)
+                && carried?.Contains((printed, unitId.Value)) != true)
             {
                 await aliases.Add(UnitAlias.Create(unitId.Value, printed), cancellationToken);
                 lookup.Remember(printed, unitId.Value);

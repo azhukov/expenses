@@ -2,8 +2,17 @@ using Expenses.Domain.Entities;
 
 namespace Expenses.Application.Interfaces;
 
-/// <summary>A date range and a page of it. Both bounds are inclusive, as a user reads them.</summary>
-public sealed record PurchaseListQuery(DateOnly? From, DateOnly? To, int Skip, int Take);
+/// <summary>
+/// A date range and a page of it. Both bounds are inclusive, as a user reads them. A
+/// <see cref="State"/> keeps only purchases in that extraction state, whenever they occurred unless
+/// a range says otherwise (add-purchase-review-and-edit, D6).
+/// </summary>
+public sealed record PurchaseListQuery(
+    DateOnly? From,
+    DateOnly? To,
+    int Skip,
+    int Take,
+    Purchase.ExtractionState? State = null);
 
 /// <summary>
 /// <see cref="Purchase"/> is the only aggregate root, so it is the only entity with a
@@ -17,6 +26,17 @@ public interface IPurchaseRepository
     Task<Purchase?> FindByOccurrenceAndAmount(
         DateTime occurredAt,
         decimal amount,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// A purchase other than <paramref name="exceptId"/> holding this occurrence and amount, as
+    /// committed: what a revision of <paramref name="exceptId"/> would collide with
+    /// (add-purchase-review-and-edit, D3).
+    /// </summary>
+    Task<Purchase?> FindOtherByOccurrenceAndAmount(
+        DateTime occurredAt,
+        decimal amount,
+        long exceptId,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -48,6 +68,12 @@ public interface IPurchaseRepository
         CancellationToken cancellationToken = default);
 
     Task Add(Purchase purchase, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Marks one purchase for deletion with its expense lines, receipt reference and fiscal identity;
+    /// it is gone when the unit of work saves (add-purchase-review-and-edit, D3).
+    /// </summary>
+    void Remove(Purchase purchase);
 
     /// <summary>How many purchases the ledger holds, across every date.</summary>
     Task<int> Count(CancellationToken cancellationToken = default);

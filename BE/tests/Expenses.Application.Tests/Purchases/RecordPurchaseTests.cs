@@ -486,6 +486,26 @@ public sealed class RecordPurchaseTests
         Assert.Equal(Purchase.ExtractionState.Extracted, _ledger.Purchases[0].Extraction);
     }
 
+    /// <summary>
+    /// Reviewed is reached only by a person's review, never by extraction, so no capture reports it
+    /// (add-purchase-review-and-edit, D5).
+    /// </summary>
+    [Fact]
+    public async Task A_capture_cannot_be_confirmed_as_reviewed()
+    {
+        var tempKey = _ledger.GivenTemporaryCapture(Jpeg(9));
+
+        var error = await Assert.ThrowsAsync<ExpensesException>(() => Subject.Record(
+            s_occurred,
+            8.48m,
+            [new ExpenseCommand("Groceries", 8.48m, UnitCode: Piece)],
+            capture: new CapturedReceiptCommand(tempKey, Purchase.ExtractionState.Reviewed)));
+
+        Assert.Equal(ApplicationErrors.CaptureStateInvalid, error.Error.Code);
+        Assert.True(_ledger.HasTemporaryCapture(tempKey));
+        Assert.Empty(_ledger.Purchases);
+    }
+
     [Fact]
     public async Task Confirming_promotes_the_temporary_image()
     {

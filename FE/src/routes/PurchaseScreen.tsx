@@ -1,0 +1,243 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
+
+import { LedgerError, ledgerUrl } from '../api/client'
+import {
+  queryKeys,
+  refreshAfterPurchaseChange,
+  useCategories,
+  useMerchants,
+  usePurchase,
+  useUnits,
+} from '../api/queries'
+import type { CategoryView, PurchaseView, UnitView } from '../api/types'
+import { markPurchaseReviewed } from '../api/writes'
+import { DeletePurchaseDialog } from '../components/DeletePurchaseDialog'
+import { describeWhen, formatAmount } from '../format/format'
+import { categoryName, merchantLabel } from '../labels/labels'
+
+import styles from './PurchaseScreen.module.css'
+
+const NOT_FOUND = 'purchase.not_found'
+
+function messageOf(error: unknown): string {
+  return error instanceof LedgerError ? error.message : 'The ledger could not be reached.'
+}
+
+/** When, as a reader says it, with the time of day where the receipt gave one. */
+function whenOf(occurredAt: string): string {
+  const time = occurredAt.slice(11, 16)
+
+  return time === '' || time === '00:00'
+    ? describeWhen(occurredAt)
+    : `${describeWhen(occurredAt)}, ${time}`
+}
+
+function quantityOf(quantity: number, unitId: number | null, units: UnitView[]): string {
+  const unit = units.find(each => each.id === unitId)
+
+  return unit === undefined ? String(quantity) : `${quantity} ${unit.symbol}`
+}
+
+/**
+ * One purchase, opened from a list: the receipt beside the lines it was read into, so the two can be
+ * checked against each other, and the three things to do about it — edit, accept as it stands, or
+ * delete (add-purchase-review-and-edit, D9).
+ *
+ * Back is history, not a fixed link: the purchase was opened from the recent list or from the review
+ * queue, and back must return to whichever it was. Arriving with no history of the app's own, it
+ * goes home.
+ */
+export function PurchaseScreen() {
+  const id = Number(useParams().id)
+  const purchase = usePurchase(id)
+  const navigate = useNavigate()
+  const location = useLocation()
+
+  function back() {
+    if (location.key === 'default') {
+      void navigate('/')
+    } else {
+      void navigate(-1)
+    }
+  }
+
+  return (
+    <main className={styles.page}>
+      <header className={styles.header}>
+        <button type="button" className={styles.back} onClick={back}>
+          ← Back
+        </button>
+      </header>
+
+      {purchase.data !== undefined ? (
+        <Loaded purchase={purchase.data} onLeave={back} />
+      ) : purchase.isError ? (
+        <Unreadable error={purchase.error} onRetry={() => void purchase.refetch()} />
+      ) : (
+        <p className={styles.note} role="status">
+          Loading the purchase…
+        </p>
+      )}
+    </main>
+  )
+}
+
+function Unreadable({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  if (error instanceof LedgerError && error.code === NOT_FOUND) {
+    return (
+      <div className={styles.note}>
+        <p>This purchase no longer exists.</p>
+        <Link to="/" className={styles.quiet}>
+          Back to home
+        </Link>
+      </div>
+    )
+  }
+
+  return (
+    <div className={styles.note}>
+      <p role="alert">{messageOf(error)}</p>
+      <button type="button" className={styles.quiet} onClick={onRetry}>
+        Try again
+      </button>
+    </div>
+  )
+}
+
+function Loaded({ purchase, onLeave }: { purchase: PurchaseView; onLeave: () => void }) {
+  const client = useQueryClient()
+  const merchants = useMerchants()
+  const categories = useCategories()
+  const units = useUnits()
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [isAccepting, setIsAccepting] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  const merchant = merchantLabel(purchase, merchants.data ?? [])
+  const when = whenOf(purchase.occurredAt)
+  const amount = formatAmount(purchase.amount)
+
+  async function accept() {
+    setFailure(null)
+    setIsAccepting(true)
+
+    try {
+      const reviewed = await markPurchaseReviewed(purchase.id)
+      client.setQueryData(queryKeys.purchase(purchase.id), reviewed)
+      await refreshAfterPurchaseChange(client, purchase.id)
+    } catch (error) {
+      setFailure(messageOf(error))
+    } finally {
+      setIsAccepting(false)
+    }
+  }
+
+  return (
+    <>
+      <section className={styles.summary}>
+        <h1 className={styles.merchant}>{merchant}</h1>
+        <p className={styles.when}>{when}</p>
+        <p className={styles.amount} data-testid="purchase-amount">
+          {amount}
+        </p>
+      </section>
+
+      {purchase.extractionState === 'NeedsReview' ? (
+        <div className={styles.review} data-testid="needs-review">
+          <p>
+            Extraction was unsure of this receipt when it was recorded. Check the lines against the
+            receipt, then accept them or edit them.
+          </p>
+        </div>
+      ) : null}
+
+      {purchase.extractionState === 'Reviewed' ? (
+        <p className={styles.reviewed} data-testid="reviewed">
+          <span aria-hidden="true">✓ </span>Checked against the receipt
+        </p>
+      ) : null}
+
+      {failure === null ? null : (
+        <p className={styles.failure} role="alert">
+          {failure}
+        </p>
+      )}
+
+      <div className={styles.actions}>
+        {purchase.extractionState === 'NeedsReview' ? (
+          <button
+            type="button"
+            className={styles.primary}
+            disabled={isAccepting}
+            onClick={() => void accept()}
+          >
+            Looks right
+          </button>
+        ) : null}
+        <Link to={`/purchases/${purchase.id}/edit`} className={styles.quiet}>
+          Edit
+        </Link>
+        <button type="button" className={styles.danger} onClick={() => setIsDeleting(true)}>
+          Delete
+        </button>
+      </div>
+
+      <Lines purchase={purchase} categories={categories.data ?? []} units={units.data ?? []} />
+
+      {purchase.hasReceiptImage ? (
+        <figure className={styles.receipt} data-testid="receipt-frame">
+          <img
+            className={styles.image}
+            src={ledgerUrl(`/purchases/${purchase.id}/receipt/content`)}
+            alt="Receipt"
+          />
+        </figure>
+      ) : null}
+
+      {isDeleting ? (
+        <DeletePurchaseDialog
+          purchaseId={purchase.id}
+          when={when}
+          merchant={merchant}
+          amount={amount}
+          onClose={() => setIsDeleting(false)}
+          onDeleted={() => {
+            // Away first, so the screen does not read the purchase again and report it missing.
+            onLeave()
+            client.removeQueries({ queryKey: queryKeys.purchase(purchase.id) })
+            void refreshAfterPurchaseChange(client, purchase.id)
+          }}
+        />
+      ) : null}
+    </>
+  )
+}
+
+function Lines({
+  purchase,
+  categories,
+  units,
+}: {
+  purchase: PurchaseView
+  categories: CategoryView[]
+  units: UnitView[]
+}) {
+  return (
+    <ul className={styles.lines}>
+      {purchase.expenses.map(expense => (
+        <li key={expense.id} className={styles.line} data-testid="purchase-line">
+          <div className={styles.what}>
+            <span className={styles.description}>{expense.description}</span>
+            <span className={styles.detail}>
+              <span>{quantityOf(expense.quantity, expense.unitId, units)}</span>
+              <span>{categoryName(expense.categoryId, categories, expense.categoryRaw)}</span>
+            </span>
+          </div>
+          <span className={styles.lineAmount}>{formatAmount(expense.amount)}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}

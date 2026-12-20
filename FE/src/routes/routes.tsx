@@ -1,11 +1,15 @@
 import { createBrowserRouter, Navigate, type RouteObject } from 'react-router'
 
 import { Capture } from './Capture'
+import { EditPurchase } from './EditPurchase'
 import { Home } from './Home'
+import { PurchaseScreen } from './PurchaseScreen'
+import { ReviewQueue } from './ReviewQueue'
 import { Settings } from './Settings'
 
 /**
- * Home, capture, and the settings screen where unit aliases are managed and the ledger is cleared.
+ * Home, capture, the settings screen where unit aliases are managed and the ledger is cleared, and
+ * the review queue, a purchase's screen and the form that edits it.
  * Routing is a router rather than a rendered component because the OS back gesture is the primary
  * navigation on a phone, so real history entries matter (D8).
  *
@@ -23,6 +27,18 @@ export const routes: RouteObject[] = [
   {
     path: '/settings',
     element: <Settings />,
+  },
+  {
+    path: '/review',
+    element: <ReviewQueue />,
+  },
+  {
+    path: '/purchases/:id',
+    element: <PurchaseScreen />,
+  },
+  {
+    path: '/purchases/:id/edit',
+    element: <EditPurchase />,
   },
   // Where the settings screen lived when it held only the units: a bookmark or a history entry
   // still arrives (receipt-design-identity, D7).

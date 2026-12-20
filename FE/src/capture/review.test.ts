@@ -1,15 +1,22 @@
 import { describe, expect, it } from 'vitest'
 
-import type { CaptureResult, ExtractionCandidateView } from '../api/types'
+import type {
+  CaptureResult,
+  ExtractionCandidateView,
+  MerchantView,
+  PurchaseView,
+} from '../api/types'
 
 import {
   confirmationOf,
   type EditableLine,
   type Edits,
+  editsFromPurchase,
   emptyLine,
   isValid,
   lineBalance,
   lineOf,
+  revisionOf,
   unseenWarnings,
   validate,
   withChange,
@@ -478,5 +485,157 @@ describe('How the lines stand against the total', () => {
   it('has no balance while the total is not a number', () => {
     expect(lineBalance(edits({ amount: '' }))).toBeNull()
     expect(lineBalance(edits({ amount: 'abc' }))).toBeNull()
+  })
+})
+
+/**
+ * Scenarios from add-purchase-review-and-edit, browser-client: "A saved purchase can be edited" — the
+ * form starts from the saved purchase — and the revision it sends.
+ */
+describe('Editing a saved purchase', () => {
+  const aroma: MerchantView = {
+    id: 7,
+    name: 'Aroma',
+    taxId: '02440261',
+    parentId: null,
+    parentName: null,
+    isActive: true,
+  }
+
+  function saved(overrides: Partial<PurchaseView> = {}): PurchaseView {
+    return {
+      id: 42,
+      occurredAt: '2026-08-19T14:03:00',
+      amount: 3.5,
+      merchantId: 7,
+      merchantRaw: 'AROMA MARKET 034',
+      hasReceiptImage: true,
+      fiscal: null,
+      expenses: [
+        {
+          id: 1,
+          description: 'JAJA',
+          quantity: 10,
+          amount: 2.5,
+          unitId: 1,
+          unitPrice: 0.25,
+          categoryId: 3,
+          categoryRaw: 'eggs',
+          unitRaw: 'KOM',
+          listUnitPrice: null,
+          discountAmount: null,
+          discountPercentage: null,
+        },
+        {
+          id: 2,
+          description: 'HLJEB',
+          quantity: 1,
+          amount: 1,
+          unitId: null,
+          unitPrice: null,
+          categoryId: null,
+          categoryRaw: null,
+          unitRaw: null,
+          listUnitPrice: 1.2,
+          discountAmount: 0.2,
+          discountPercentage: 16.67,
+        },
+      ],
+      totalSaving: 0.2,
+      savingPercentage: 5.41,
+      extractionState: 'NeedsReview',
+      ...overrides,
+    }
+  }
+
+  const codeOfCategory = (id: number | null) => (id === 3 ? 'FOOD' : '')
+  const codeOfUnit = (id: number | null) => (id === 1 ? 'PCS' : '')
+
+  it('starts from the saved date, amount, merchant text and lines', () => {
+    const started = editsFromPurchase(saved(), codeOfCategory, codeOfUnit, [aroma])
+
+    expect(started.occurredAt).toBe('2026-08-19T14:03')
+    expect(started.amount).toBe('3.5')
+    expect(started.merchant).toBe('AROMA MARKET 034')
+    expect(started.lines.map(each => each.description)).toEqual(['JAJA', 'HLJEB'])
+    expect(started.lines[0]).toMatchObject({
+      amount: '2.5',
+      quantity: '10',
+      unitCode: 'PCS',
+      categoryCode: 'FOOD',
+      unitRaw: 'KOM',
+      categoryRaw: 'eggs',
+    })
+  })
+
+  it('marks no saved unit as a guess and guesses none', () => {
+    const started = editsFromPurchase(saved(), codeOfCategory, codeOfUnit, [aroma])
+
+    expect(started.lines.every(each => !each.unitInferred && !each.unitGuessable)).toBe(true)
+  })
+
+  it('falls back to the merchant name where nothing was printed', () => {
+    const started = editsFromPurchase(saved({ merchantRaw: null }), codeOfCategory, codeOfUnit, [
+      aroma,
+    ])
+
+    expect(started.merchant).toBe('Aroma')
+  })
+
+  it('gives each line its own key, so a new line does not collide with one', () => {
+    const keys = editsFromPurchase(saved(), codeOfCategory, codeOfUnit, []).lines.map(
+      each => each.key,
+    )
+
+    expect(new Set(keys).size).toBe(keys.length)
+  })
+
+  it('sends every field, with the date as the user holds it', () => {
+    const purchase = saved()
+    const started = editsFromPurchase(purchase, codeOfCategory, codeOfUnit, [aroma])
+
+    const revision = revisionOf({ ...started, occurredAt: '2026-08-18T09:00' }, purchase, [aroma])
+
+    expect(revision.occurredAt).toBe('2026-08-18T09:00')
+    expect(revision.amount).toBe(3.5)
+    expect(revision.expenses).toHaveLength(2)
+    expect(revision.expenses[0]).toMatchObject({
+      description: 'JAJA',
+      amount: 2.5,
+      quantity: 10,
+      unitCode: 'PCS',
+      categoryCode: 'FOOD',
+      unitRaw: 'KOM',
+      categoryRaw: 'eggs',
+      unitPrice: 0.25,
+    })
+    expect(revision.expenses[1]).toMatchObject({ listUnitPrice: 1.2, discountAmount: 0.2 })
+    expect(revision.expenses.every(each => each.unitInferred === undefined)).toBe(true)
+  })
+
+  it('keeps the merchant it had while its text is unchanged, by sending its tax number', () => {
+    const purchase = saved()
+    const started = editsFromPurchase(purchase, codeOfCategory, codeOfUnit, [aroma])
+
+    expect(revisionOf(started, purchase, [aroma]).merchant).toEqual({
+      text: 'AROMA MARKET 034',
+      taxId: '02440261',
+    })
+  })
+
+  it('sends a changed merchant as text alone, to be matched afresh', () => {
+    const purchase = saved()
+    const started = editsFromPurchase(purchase, codeOfCategory, codeOfUnit, [aroma])
+
+    expect(revisionOf({ ...started, merchant: 'Voli' }, purchase, [aroma]).merchant).toEqual({
+      text: 'Voli',
+    })
+  })
+
+  it('clears the merchant when the field is emptied', () => {
+    const purchase = saved()
+    const started = editsFromPurchase(purchase, codeOfCategory, codeOfUnit, [aroma])
+
+    expect(revisionOf({ ...started, merchant: '  ' }, purchase, [aroma]).merchant).toBeNull()
   })
 })

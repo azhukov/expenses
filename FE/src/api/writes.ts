@@ -135,6 +135,46 @@ export function recordPurchase(command: RecordPurchaseRequest): Promise<RecordPu
   return send<RecordPurchaseResponse>('/purchases', command)
 }
 
+/**
+ * A revision of a recorded purchase, stated whole. Every line the purchase should keep is sent; a
+ * line left out is removed. An omitted merchant leaves the purchase with none.
+ */
+export interface UpdatePurchaseRequest {
+  occurredAt: string
+  amount: number
+  expenses: ExpenseRequest[]
+  merchant?: MerchantRequest | null
+}
+
+/** Revises a purchase, answering with it as the ledger now holds it. */
+export function updatePurchase(id: number, revision: UpdatePurchaseRequest): Promise<PurchaseView> {
+  return send<PurchaseView>(`/purchases/${id}`, revision, { method: 'PUT' })
+}
+
+/** Accepts a purchase that needs review as it stands, answering with it reviewed. */
+export function markPurchaseReviewed(id: number): Promise<PurchaseView> {
+  return send<PurchaseView>(`/purchases/${id}/reviewed`, {})
+}
+
+/**
+ * Deletes one purchase, permanently. Not through {@link send}: a delete answers with no body. A
+ * purchase already gone is refused with `purchase.not_found`.
+ */
+export async function deletePurchase(id: number): Promise<void> {
+  const url = ledgerUrl(`/purchases/${id}`)
+  let response: Response
+
+  try {
+    response = await fetch(url, { method: 'DELETE', headers: { accept: 'application/json' } })
+  } catch {
+    throw new LedgerError('The ledger could not be reached.')
+  }
+
+  if (!response.ok) {
+    throw await failureOf(response)
+  }
+}
+
 /** Adds a spelling to a unit, answering with the unit and every alias it now has. */
 export function addUnitAlias(unitCode: string, alias: string): Promise<UnitView> {
   return send<UnitView>(`/units/${encodeURIComponent(unitCode)}/aliases`, { alias })

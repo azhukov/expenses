@@ -1,10 +1,12 @@
-import { useQuery } from '@tanstack/react-query'
+import { type QueryClient, useQuery } from '@tanstack/react-query'
 
 import {
   countPurchases,
+  getPurchase,
   listCategories,
   listMerchants,
   listPurchases,
+  listPurchasesNeedingReview,
   listUnits,
   type DateRange,
 } from './reads'
@@ -16,6 +18,9 @@ export const queryKeys = {
   allPurchases: ['purchases'] as const,
   purchases: (range: DateRange) => ['purchases', range.from, range.to] as const,
   purchaseCount: ['purchase-count'] as const,
+  /** Singular, so that invalidating every month's list by its prefix never reaches one purchase. */
+  purchase: (id: number) => ['purchase', id] as const,
+  reviewQueue: ['review-queue'] as const,
   merchants: ['merchants'] as const,
   categories: ['categories'] as const,
   units: ['units'] as const,
@@ -71,4 +76,37 @@ export function usePurchaseCount() {
     queryFn: countPurchases,
     staleTime: 0,
   })
+}
+
+/** One purchase with its lines, for the purchase screen and the form that edits it. */
+export function usePurchase(id: number) {
+  return useQuery({
+    queryKey: queryKeys.purchase(id),
+    queryFn: () => getPurchase(id),
+  })
+}
+
+/**
+ * Every purchase needing review, whenever it occurred. The home screen counts it and the review
+ * queue lists it, from the one response, so the two can never disagree.
+ */
+export function useReviewQueue() {
+  return useQuery({
+    queryKey: queryKeys.reviewQueue,
+    queryFn: listPurchasesNeedingReview,
+  })
+}
+
+/**
+ * After a purchase is revised, accepted or deleted: every list it may appear in, the review queue
+ * and the purchase itself are read again when next shown, so returning to a screen shows the change
+ * without a reload. The dictionaries are left alone; nothing here changes them except an alias, which
+ * the form that teaches it refreshes itself.
+ */
+export async function refreshAfterPurchaseChange(client: QueryClient, id: number): Promise<void> {
+  await Promise.all([
+    client.invalidateQueries({ queryKey: queryKeys.allPurchases }),
+    client.invalidateQueries({ queryKey: queryKeys.reviewQueue }),
+    client.invalidateQueries({ queryKey: queryKeys.purchase(id) }),
+  ])
 }

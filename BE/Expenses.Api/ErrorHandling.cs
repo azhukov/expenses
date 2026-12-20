@@ -63,7 +63,9 @@ public static class ErrorHandling
             or ApplicationErrors.MerchantDuplicateTaxId
             or ApplicationErrors.UnitAliasConflict
             or ApplicationErrors.UnitAliasIsUnitCode
-            or ApplicationErrors.PurchaseClearCountMismatch => StatusCodes.Status409Conflict,
+            or ApplicationErrors.PurchaseClearCountMismatch
+            or ApplicationErrors.PurchaseOccurrenceConflict
+            or ApplicationErrors.PurchaseReviewNotAwaiting => StatusCodes.Status409Conflict,
 
         ApplicationErrors.ReceiptImageTooLarge => StatusCodes.Status413PayloadTooLarge,
         ApplicationErrors.ReceiptImageUnsupportedFormat => StatusCodes.Status415UnsupportedMediaType,

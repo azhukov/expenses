@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 
 import type { CaptureResult, CategoryView, UnitView } from '../api/types'
 import { describeWhen, formatAmount } from '../format/format'
@@ -86,10 +86,22 @@ function Balance({ balance }: { balance: LineBalance | null }) {
 }
 
 export interface ReviewProps {
-  capture: CaptureResult
+  /**
+   * The capture under review. Absent when the form edits a purchase already recorded, which has no
+   * extraction reading to show, no reasons to give and no outcome to echo back.
+   */
+  capture?: CaptureResult
+  /** Where the form starts when it edits a recorded purchase, in place of the capture's reading. */
+  initial?: Edits
   onConfirm: (edits: Edits) => void
   failure: string | null
+  /** Something to do about the failure, shown beside it: a link to the purchase it collided with. */
+  failureAction?: ReactNode
   isConfirming: boolean
+  /** What submitting is called. Confirm for a capture; an edit saves. */
+  submitLabel?: string
+  /** Offered only where leaving is a choice of this form's own, as it is when editing. */
+  onCancel?: () => void
 }
 
 interface ReviewFormProps extends ReviewProps {
@@ -108,37 +120,48 @@ interface ReviewFormProps extends ReviewProps {
  */
 export function CaptureReviewForm({
   capture,
+  initial,
   categories,
   units,
   onConfirm,
   failure,
+  failureAction,
   isConfirming,
+  submitLabel = 'Confirm',
+  onCancel,
 }: ReviewFormProps) {
   const codeOfCategory = (id: number | null) =>
     categories.find(category => category.id === id)?.code ?? ''
   const codeOfUnit = (id: number | null) => units.find(unit => unit.id === id)?.code ?? ''
 
-  const candidates = capture.result?.candidates ?? []
+  const candidates = capture?.result?.candidates ?? []
+  const fiscalDate = capture === undefined ? null : fiscalCreatedAt(capture)
 
   // Seeded once: after the first render these are the user's values, and re-deriving them from the
   // capture would silently discard an edit.
   const [lines, setLines] = useState<EditableLine[]>(() =>
-    candidates.length > 0
-      ? candidates.map(each => lineOf(each, codeOfCategory, codeOfUnit))
-      : [emptyLine(1)],
+    initial !== undefined
+      ? initial.lines
+      : candidates.length > 0
+        ? candidates.map(each => lineOf(each, codeOfCategory, codeOfUnit))
+        : [emptyLine(1)],
   )
-  const [amount, setAmount] = useState(() => asText(capture.result?.total))
-  const [merchant, setMerchant] = useState(() => capture.result?.merchantName ?? '')
-  const [occurredAt, setOccurredAt] = useState(() =>
-    // A fiscal date is exact and the API resolves it by itself; a date read off the image is only a
-    // prefill, sent back as the user's own because nothing server-side can resolve it.
-    asLocalInput(fiscalCreatedAt(capture) ?? capture.result?.occurredAt ?? null),
+  const [amount, setAmount] = useState(() => initial?.amount ?? asText(capture?.result?.total))
+  const [merchant, setMerchant] = useState(
+    () => initial?.merchant ?? capture?.result?.merchantName ?? '',
+  )
+  const [occurredAt, setOccurredAt] = useState(
+    () =>
+      initial?.occurredAt ??
+      // A fiscal date is exact and the API resolves it by itself; a date read off the image is only
+      // a prefill, sent back as the user's own because nothing server-side can resolve it.
+      asLocalInput(fiscalDate ?? capture?.result?.occurredAt ?? null),
   )
   const [dateEdited, setDateEdited] = useState(false)
 
-  const nextKey = useRef(candidates.length + 1)
+  const nextKey = useRef((initial?.lines.length ?? candidates.length) + 1)
 
-  const reasons = reviewReasons(capture)
+  const reasons = capture === undefined ? [] : reviewReasons(capture)
 
   // Recomputed from the current lines, so removing a line takes its warning with it. Never part of
   // `validate`: these are about values this screen cannot show, so they cannot block confirming.
@@ -150,19 +173,22 @@ export function CaptureReviewForm({
     candidates.map(each => [each.lineNumber, lowConfidence(each.reportedConfidence)]),
   )
 
+  const failureReason = capture?.failureReason ?? null
+  const alreadyRecorded = capture?.alreadyRecorded ?? null
+
   const hasAlert =
-    capture.failureReason !== null ||
+    failureReason !== null ||
     failure !== null ||
     reasons.length > 0 ||
     warnings.length > 0 ||
-    capture.alreadyRecorded !== null
+    alreadyRecorded !== null
 
   // Marked only once the user has tried to confirm, and recomputed from the current values on
   // every render after that — which is what clears a mark as a value is corrected, with no second
   // mechanism and no state that can fall out of step with what is on the screen (D3).
   const [attempted, setAttempted] = useState(false)
   const edits: Edits = { lines, amount, merchant, occurredAt, dateEdited }
-  const errors = validate(edits, fiscalCreatedAt(capture))
+  const errors = validate(edits, fiscalDate)
   const marks = attempted ? errors : NOTHING_MARKED
 
   function change(key: number, field: Parameters<typeof withChange>[1], value: string) {
@@ -198,11 +224,13 @@ export function CaptureReviewForm({
           response's own engine name and nothing else — where extraction produced no result there
           is no name to infer, and saying so is better than a blank (D7).
         */}
-        <p className={styles.engine} data-testid="engine">
-          {capture.result === null
-            ? 'No extraction engine reading available. Fill in the details below.'
-            : `Read by ${capture.result.engineName}`}
-        </p>
+        {capture === undefined ? null : (
+          <p className={styles.engine} data-testid="engine">
+            {capture.result === null
+              ? 'No extraction engine reading available. Fill in the details below.'
+              : `Read by ${capture.result.engineName}`}
+          </p>
+        )}
 
         <label className={styles.field}>
           <span className={styles.caption}>Merchant</span>
@@ -251,15 +279,15 @@ export function CaptureReviewForm({
 
       {hasAlert && (
         <div className={styles.alerts}>
-          {capture.failureReason !== null && (
+          {failureReason !== null && (
             <p className={styles.failure} role="alert">
-              {capture.failureReason}
+              {failureReason}
             </p>
           )}
 
           {failure !== null && (
             <p className={styles.failure} role="alert">
-              {failure}
+              {failure} {failureAction}
             </p>
           )}
 
@@ -267,10 +295,10 @@ export function CaptureReviewForm({
            * A warning, not a refusal: the same receipt can be scanned twice by mistake, but two
            * purchases can also share an invoice on purpose, so the user decides (D39).
            */}
-          {capture.alreadyRecorded !== null && (
+          {alreadyRecorded !== null && (
             <p className={styles.reasons} data-testid="already-recorded">
               This invoice appears to be recorded already, on a purchase from{' '}
-              {describeWhen(capture.alreadyRecorded.occurredAt)}.
+              {describeWhen(alreadyRecorded.occurredAt)}.
             </p>
           )}
 
@@ -432,8 +460,14 @@ export function CaptureReviewForm({
           Add a line
         </button>
 
+        {onCancel === undefined ? null : (
+          <button className={styles.add} type="button" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+
         <button className={styles.confirm} type="submit" disabled={isConfirming}>
-          Confirm
+          {submitLabel}
         </button>
       </div>
     </form>

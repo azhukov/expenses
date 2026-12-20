@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   countPurchases,
   exportPurchases,
+  getPurchase,
   listCategories,
   listMerchants,
   listPurchases,
+  listPurchasesNeedingReview,
   listUnits,
 } from './reads'
 
@@ -48,6 +50,20 @@ describe('The read functions address the API', () => {
     await expect(listUnits()).resolves.toEqual([])
 
     expect(requestedPath()).toBe('http://ledger.test:9000/units')
+  })
+
+  it('asks for one purchase by its identifier', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 42 }) })
+
+    await expect(getPurchase(42)).resolves.toEqual({ id: 42 })
+
+    expect(requestedPath()).toBe('http://ledger.test:9000/purchases/42')
+  })
+
+  it('asks for every purchase needing review, whenever it occurred, in one page', async () => {
+    await listPurchasesNeedingReview()
+
+    expect(requestedPath()).toBe('http://ledger.test:9000/purchases?state=NeedsReview&take=200')
   })
 
   it('asks how many purchases the ledger holds, across every date', async () => {

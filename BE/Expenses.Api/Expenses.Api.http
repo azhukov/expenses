@@ -42,3 +42,38 @@ GET {{Expenses.Api_HostAddress}}/merchants/search?term=pharmacy
 Accept: application/json
 
 ###
+
+# Every purchase whose receipt still needs a person's review, whenever it occurred.
+GET {{Expenses.Api_HostAddress}}/purchases?state=NeedsReview
+Accept: application/json
+
+###
+
+# Revises a purchase as a whole: occurrence, amount, merchant and lines together.
+PUT {{Expenses.Api_HostAddress}}/purchases/1
+Content-Type: application/json
+Accept: application/json
+
+{
+  "occurredAt": "2026-10-14T09:30:00",
+  "amount": 13.10,
+  "merchant": { "text": "IDEA" },
+  "expenses": [
+    { "description": "Bread", "amount": 10.00, "quantity": 1, "unitCode": "PCS" },
+    { "description": "Milk", "amount": 3.10, "quantity": 1, "unitCode": "PCS" }
+  ]
+}
+
+###
+
+# Accepts a purchase that needs review as it stands.
+POST {{Expenses.Api_HostAddress}}/purchases/1/reviewed
+Accept: application/json
+
+###
+
+# Deletes one purchase, permanently.
+DELETE {{Expenses.Api_HostAddress}}/purchases/1
+Accept: application/json
+
+###

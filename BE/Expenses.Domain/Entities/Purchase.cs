@@ -20,6 +20,12 @@ public sealed class Purchase
         Extracted = 2,
         NeedsReview = 3,
         Failed = 4,
+
+        /// <summary>
+        /// A person has checked a purchase extraction was unsure of. Never an outcome of extraction:
+        /// only a review reaches it (add-purchase-review-and-edit, D5).
+        /// </summary>
+        Reviewed = 5,
     }
 
     private readonly List<Expense> _expenses = [];
@@ -212,6 +218,56 @@ public sealed class Purchase
 
         _expenses.Clear();
         _expenses.AddRange(replacement);
+    }
+
+    /// <summary>
+    /// Replaces what the purchase asserts — when, how much, where and on what — in one step, under
+    /// every rule <see cref="Record(DateTime, decimal, IEnumerable{Expense}, long?, string?, Receipt?, FiscalInvoice?, ExtractionState?, string?)"/>
+    /// applies. Nothing is assigned until every rule has passed, so a rejected revision leaves the
+    /// purchase as it was. The receipt, the fiscal invoice and the identifier are not the caller's to
+    /// revise. A revision is a person's review, so a purchase in <see cref="ExtractionState.NeedsReview"/>
+    /// moves to <see cref="ExtractionState.Reviewed"/>; any other state is left alone
+    /// (add-purchase-review-and-edit, D2).
+    /// </summary>
+    public void Revise(
+        DateTime occurredAt,
+        decimal amount,
+        IEnumerable<Expense> expenses,
+        long? merchantId = null,
+        string? merchantRaw = null)
+    {
+        decimal revisedAmount = ValidateAmount(amount, nameof(amount));
+        var lines = Validated(revisedAmount, expenses);
+
+        OccurredAt = NormaliseOccurrence(occurredAt);
+        Amount = revisedAmount;
+        MerchantId = merchantId;
+        MerchantRaw = merchantRaw;
+        _expenses.Clear();
+        _expenses.AddRange(lines);
+
+        if (Extraction == ExtractionState.NeedsReview)
+        {
+            Extraction = ExtractionState.Reviewed;
+        }
+    }
+
+    /// <summary>
+    /// A person accepting the purchase as it stands. <see cref="ExtractionState.NeedsReview"/> moves to
+    /// <see cref="ExtractionState.Reviewed"/>; a purchase already reviewed is left as it is. Any other
+    /// state, or none, has nothing awaiting review and is refused (add-purchase-review-and-edit, D2).
+    /// </summary>
+    public void MarkReviewed()
+    {
+        if (Extraction is ExtractionState.NeedsReview or ExtractionState.Reviewed)
+        {
+            Extraction = ExtractionState.Reviewed;
+            return;
+        }
+
+        throw new InvalidOperationException(Extraction is { } state
+            ? $"The purchase is in {state}, so nothing awaits review."
+            : "The purchase carries no receipt, so nothing awaits review.");
     }
 
     private static Purchase Create(

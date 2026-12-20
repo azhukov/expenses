@@ -26,6 +26,7 @@ internal sealed class InMemoryLedger :
 {
     private readonly List<Purchase> _purchases = [];
     private readonly List<Purchase> _uncommittedPurchases = [];
+    private readonly List<Purchase> _removedPurchases = [];
     private readonly List<Category> _categories = [];
     private readonly List<Category> _uncommittedCategories = [];
     private readonly List<Unit> _units = [];
@@ -138,6 +139,13 @@ internal sealed class InMemoryLedger :
             _purchases.Add(winner.WithId(++_nextId));
         }
 
+        foreach (var removed in _removedPurchases)
+        {
+            _purchases.Remove(removed);
+        }
+
+        _removedPurchases.Clear();
+
         foreach (var purchase in _uncommittedPurchases)
         {
             if (_purchases.Any(existing =>
@@ -151,6 +159,15 @@ internal sealed class InMemoryLedger :
         }
 
         _uncommittedPurchases.Clear();
+
+        // The same index over purchases already committed: a revision that moved one onto another's
+        // occurrence and amount is refused at save, as the database refuses the update.
+        if (_purchases
+            .GroupBy(purchase => (purchase.OccurredAt, purchase.Amount))
+            .FirstOrDefault(pair => pair.Count() > 1) is { } collided)
+        {
+            throw new DuplicatePurchaseException(collided.Key.OccurredAt, collided.Key.Amount);
+        }
 
         foreach (var category in _uncommittedCategories)
         {
@@ -196,6 +213,14 @@ internal sealed class InMemoryLedger :
         => Task.FromResult(_purchases.FirstOrDefault(purchase =>
             purchase.OccurredAt == occurredAt && purchase.Amount == amount));
 
+    public Task<Purchase?> FindOtherByOccurrenceAndAmount(
+        DateTime occurredAt,
+        decimal amount,
+        long exceptId,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(_purchases.FirstOrDefault(purchase =>
+            purchase.Id != exceptId && purchase.OccurredAt == occurredAt && purchase.Amount == amount));
+
     /// <summary>
     /// Byte-identical receipts share one file, so this is what stops one purchase's deletion
     /// removing a file another is still showing (D11).
@@ -219,6 +244,7 @@ internal sealed class InMemoryLedger :
                 || purchase.OccurredAt >= from.ToDateTime(TimeOnly.MinValue))
             .Where(purchase => query.To is not { } to
                 || purchase.OccurredAt < to.AddDays(1).ToDateTime(TimeOnly.MinValue))
+            .Where(purchase => query.State is not { } state || purchase.Extraction == state)
             .OrderByDescending(purchase => purchase.OccurredAt)
             .ThenByDescending(purchase => purchase.Id)
             .Skip(query.Skip)
@@ -250,6 +276,8 @@ internal sealed class InMemoryLedger :
         _uncommittedPurchases.Add(purchase);
         return Task.CompletedTask;
     }
+
+    public void Remove(Purchase purchase) => _removedPurchases.Add(purchase);
 
     public Task<int> Count(CancellationToken cancellationToken = default)
         => Task.FromResult(_purchases.Count);

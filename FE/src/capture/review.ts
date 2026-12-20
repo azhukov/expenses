@@ -3,8 +3,13 @@
  * reasons a capture wants a human, and the request confirming one produces. Kept out of the
  * component so that each can be read — and tested — without rendering anything.
  */
-import type { CaptureResult, ExtractionCandidateView } from '../api/types'
-import type { RecordPurchaseRequest } from '../api/writes'
+import type {
+  CaptureResult,
+  ExtractionCandidateView,
+  MerchantView,
+  PurchaseView,
+} from '../api/types'
+import type { RecordPurchaseRequest, UpdatePurchaseRequest } from '../api/writes'
 
 /**
  * One line as the user is editing it. Every numeric field is held as the string the user typed:
@@ -453,5 +458,91 @@ export function confirmationOf(capture: CaptureResult, edits: Edits): RecordPurc
       fiscalSource: capture.fiscalSource,
       fiscalPayload: capture.fiscalPayload,
     },
+  }
+}
+
+/**
+ * The merchant text a saved purchase is edited from: what the receipt printed, or the dictionary's
+ * name where nothing was printed.
+ */
+function merchantTextOf(purchase: PurchaseView, merchants: MerchantView[]): string {
+  return (
+    purchase.merchantRaw ??
+    merchants.find(merchant => merchant.id === purchase.merchantId)?.name ??
+    ''
+  )
+}
+
+/**
+ * A saved purchase as the edit form starts from it (add-purchase-review-and-edit, D9). Its units are
+ * the user's already, so none is marked as a guess and none is guessed again: whether a unit was
+ * once inferred is not stored, and the ledger itself decides what a saved line may teach.
+ */
+export function editsFromPurchase(
+  purchase: PurchaseView,
+  codeOfCategory: (id: number | null) => string,
+  codeOfUnit: (id: number | null) => string,
+  merchants: MerchantView[],
+): Edits {
+  return {
+    lines: purchase.expenses.map((expense, index) => ({
+      key: index + 1,
+      description: expense.description,
+      amount: asText(expense.amount),
+      quantity: asText(expense.quantity),
+      categoryCode: codeOfCategory(expense.categoryId),
+      unitCode: codeOfUnit(expense.unitId),
+      categoryRaw: expense.categoryRaw,
+      unitRaw: expense.unitRaw,
+      unitPrice: expense.unitPrice,
+      listUnitPrice: expense.listUnitPrice,
+      discountAmount: expense.discountAmount,
+      unitInferred: false,
+      unitGuessable: false,
+    })),
+    amount: asText(purchase.amount),
+    merchant: merchantTextOf(purchase, merchants),
+    occurredAt: asLocalInput(purchase.occurredAt),
+    dateEdited: false,
+  }
+}
+
+/**
+ * The revision request: the user's values for everything, stated whole. While the merchant text is
+ * the one the purchase had, its tax number goes with it, because the ledger matches a merchant by
+ * tax number first and by name only without one — and a printed name is rarely the dictionary's,
+ * so the text alone would add a second merchant for the same shop (add-purchase-review-and-edit,
+ * D11).
+ */
+export function revisionOf(
+  edits: Edits,
+  purchase: PurchaseView,
+  merchants: MerchantView[],
+): UpdatePurchaseRequest {
+  const text = edits.merchant.trim()
+  const unchanged = edits.merchant === merchantTextOf(purchase, merchants)
+  const taxId = merchants.find(merchant => merchant.id === purchase.merchantId)?.taxId ?? null
+
+  return {
+    occurredAt: edits.occurredAt,
+    amount: asNumber(edits.amount) ?? 0,
+    merchant:
+      text === ''
+        ? null
+        : unchanged && taxId !== null
+          ? { text: edits.merchant, taxId }
+          : { text: edits.merchant },
+    expenses: edits.lines.map(line => ({
+      description: line.description,
+      amount: asNumber(line.amount) ?? 0,
+      quantity: asNumber(line.quantity),
+      unitCode: line.unitCode === '' ? null : line.unitCode,
+      unitPrice: line.unitPrice,
+      categoryCode: line.categoryCode === '' ? null : line.categoryCode,
+      categoryRaw: line.categoryRaw,
+      unitRaw: line.unitRaw,
+      listUnitPrice: line.listUnitPrice,
+      discountAmount: line.discountAmount,
+    })),
   }
 }

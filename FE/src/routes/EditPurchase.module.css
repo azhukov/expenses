@@ -1,0 +1,16 @@
+/* The waiting and stuck states of the capture review, which this screen shares with it. */
+.waiting {
+  composes: waiting from './CaptureReview.module.css';
+}
+
+.stuck {
+  composes: stuck from './CaptureReview.module.css';
+}
+
+.failure {
+  composes: failure from './CaptureReview.module.css';
+}
+
+.retry {
+  composes: retry from './CaptureReview.module.css';
+}
