@@ -11,6 +11,7 @@ import { PurchaseScreen } from './PurchaseScreen'
 vi.mock('../api/reads', async importOriginal => ({
   ...(await importOriginal<typeof import('../api/reads')>()),
   getPurchase: vi.fn(),
+  getReceiptImage: vi.fn(),
   listMerchants: vi.fn(),
   listCategories: vi.fn(),
   listUnits: vi.fn(),
@@ -22,7 +23,8 @@ vi.mock('../api/writes', async importOriginal => ({
   markPurchaseReviewed: vi.fn(),
 }))
 
-const { getPurchase, listMerchants, listCategories, listUnits } = await import('../api/reads')
+const { getPurchase, getReceiptImage, listMerchants, listCategories, listUnits } =
+  await import('../api/reads')
 const { deletePurchase, markPurchaseReviewed } = await import('../api/writes')
 
 /**
@@ -103,6 +105,10 @@ beforeEach(() => {
   vi.mocked(listMerchants).mockResolvedValue(merchants)
   vi.mocked(listCategories).mockResolvedValue(categories)
   vi.mocked(listUnits).mockResolvedValue(units)
+  vi.mocked(getReceiptImage).mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }))
+  // jsdom has no object URLs; the screen's own use of them is what is under test.
+  URL.createObjectURL = vi.fn(() => 'blob:receipt-42')
+  URL.revokeObjectURL = vi.fn()
 })
 
 afterEach(() => {
@@ -153,11 +159,26 @@ describe('Opening a purchase', () => {
     expect(within(lines[1]).getByText('Uncategorised')).toBeInTheDocument()
   })
 
+  // The image used to be pointed at the ledger directly. It is now fetched with the sign-in token
+  // and shown from the bytes, because an <img> cannot carry the token (add-google-sign-in D8).
   it('shows the receipt image', async () => {
     show(saved())
 
     const image = await screen.findByRole('img', { name: 'Receipt' })
-    expect(image).toHaveAttribute('src', 'http://ledger.test:9000/purchases/42/receipt/content')
+    expect(image).toHaveAttribute('src', 'blob:receipt-42')
+    expect(getReceiptImage).toHaveBeenCalledWith(42)
+  })
+
+  it('an image that fails to load is reported in place', async () => {
+    vi.mocked(getReceiptImage).mockRejectedValue(
+      new LedgerError('The ledger could not be reached.'),
+    )
+    show(saved())
+
+    expect(await screen.findByText(/the receipt image could not be loaded/i)).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: 'Receipt' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('purchase-amount')).toHaveTextContent('€3.50')
+    expect(screen.getAllByTestId('purchase-line')).toHaveLength(2)
   })
 
   it('shows no image and no space for one when only a fiscal identity was kept', async () => {

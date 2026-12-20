@@ -6,6 +6,11 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LedgerError } from '../api/client'
+import { setSignInSession } from '../api/session'
+import { SignIn } from '../auth/signIn'
+import { SignInGate } from '../auth/SignInGate'
+import { FakeGoogle, idToken } from '../test/signInFakes'
+
 import { Capture } from './Capture'
 
 /**
@@ -990,3 +995,67 @@ const request = {
     tin: '02365928',
   },
 }
+
+describe('Capture starts with a token that will last', () => {
+  const MINUTE = 60_000
+
+  function renderSignedIn(google: FakeGoogle, minutesLeft: number) {
+    localStorage.clear()
+    const signIn = new SignIn('client.apps.googleusercontent.com', google)
+    setSignInSession(signIn)
+    google.issue(idToken('owner@example.com', Date.now() + minutesLeft * MINUTE))
+
+    const router = createMemoryRouter([{ path: '/capture', element: <Capture /> }], {
+      initialEntries: ['/capture'],
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    render(
+      <QueryClientProvider client={client}>
+        <SignInGate signIn={signIn}>
+          <RouterProvider router={router} />
+        </SignInGate>
+      </QueryClientProvider>,
+    )
+
+    return signIn
+  }
+
+  afterEach(() => {
+    setSignInSession(null)
+    localStorage.clear()
+  })
+
+  it('a nearly expired token is renewed at capture', async () => {
+    liveCamera()
+    const google = new FakeGoogle()
+    const renewed = idToken('owner@example.com', Date.now() + 60 * MINUTE)
+    google.nextCredential = renewed
+
+    const signIn = renderSignedIn(google, 5)
+
+    await waitFor(() => expect(signIn.token()).toBe(renewed))
+    expect(google.prompts).toBe(1)
+  })
+
+  it('a renewal that needs the user does not stand before the camera', async () => {
+    liveCamera()
+    const google = new FakeGoogle()
+
+    renderSignedIn(google, 5)
+
+    await waitFor(() => expect(scanning).toHaveBeenCalled())
+    expect(google.prompts).toBe(1)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('a fresh token is not renewed', async () => {
+    liveCamera()
+    const google = new FakeGoogle()
+
+    renderSignedIn(google, 40)
+
+    await waitFor(() => expect(scanning).toHaveBeenCalled())
+    expect(google.prompts).toBe(0)
+  })
+})

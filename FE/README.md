@@ -102,8 +102,10 @@ ESLint also reads to police the import graph. `npm run style` is all four.
 `/config.js` before the app, and whatever serves `dist/` must answer that path with:
 
 ```js
-window.__EXPENSES_CONFIG__ = {"apiUrl":"https://ledger.example"}
+window.__EXPENSES_CONFIG__ = {"apiUrl":"https://ledger.example","googleClientId":"….apps.googleusercontent.com"}
 ```
+
+`googleClientId` is present only when `GOOGLE_CLIENT_ID` is set (see "Sign-in").
 
 The script is written from the host's own environment when it starts, with `no-store`, so one build
 can be pointed at any API. `vite preview` does exactly this from `API_URL`, and the e2e suite relies
@@ -118,10 +120,12 @@ The page's origin must also be in the API's `Cors:AllowedOrigins` (see
 
 The client is deployed to Railway (<https://expenses-frontend-production-2e52.up.railway.app>) from
 [Dockerfile](Dockerfile). The image runs `npm ci` and `npm run build`, then runs `vite preview` on
-`$PORT`. It takes two settings from its environment at startup, never at build time:
+`$PORT`. It takes three settings from its environment at startup, never at build time:
 
 - `API_URL` is the API's **public** address, `https://expenses-api-production-4d79.up.railway.app`.
   The browser makes the calls, so a private `*.railway.internal` name cannot work.
+- `GOOGLE_CLIENT_ID` is the Google OAuth client ID the API checks tokens against. It turns sign-in
+  on (see "Sign-in").
 - `PREVIEW_ALLOWED_HOSTS` is a comma-separated list of the host names the server answers besides
   `localhost`. Vite answers any other `Host` header with a 403. On Railway, set it to
   `${{RAILWAY_PUBLIC_DOMAIN}},healthcheck.railway.app`, because the healthcheck is sent under that
@@ -131,14 +135,41 @@ The client is deployed to Railway (<https://expenses-frontend-production-2e52.up
 and an unlisted one is refused. Railway service settings are in
 [BE/README.md](../BE/README.md#railway).
 
-There is no authentication, because the API has none. The deployed API has a public URL, so anyone
-who knows it can call it. CORS only limits which web pages can read its responses.
+## Sign-in
+
+The API requires a Google ID token on every request outside Development (see
+[BE/README.md](../BE/README.md#sign-in)). The client gets one from Google Identity Services and
+sends it as `Authorization: Bearer` (add-google-sign-in).
+
+- **`GOOGLE_CLIENT_ID` turns it on.** Served in `/config.js` like `API_URL`. Without it the client
+  signs in no-one and sends no token, which is what local development, the LAN phone setup and e2e
+  do, because the Development API has sign-in switched off. If the API does ask for a token, the
+  client says "Sign-in is not configured for this client" rather than failing vaguely.
+- **The token is kept in `localStorage`** (`expenses.signIn`) with its expiry, so a reload or a new
+  tab does not ask again within the hour. An expired token is never sent.
+- **Renewal happens on refusal.** Every ledger call goes through `ledgerFetch` in
+  [src/api/client.ts](src/api/client.ts). A 401 asks Google for a new token silently, then, if Google
+  needs the user, shows "Sign in again" over the current screen without unmounting it, and repeats
+  the request once with the same body. Nothing typed on a review is lost. A 403 means the account is
+  not on the API's allowlist: the sign-in screen names it.
+- **Capture renews early.** Opening capture with under ten minutes left starts a silent renewal,
+  without waiting for it, because nothing may stand between the capture action and the camera.
+- **The receipt image is fetched**, not pointed at, because an `<img>` cannot carry the token.
+- **Google's library is the one thing behind [src/auth/googleIdentity.ts](src/auth/googleIdentity.ts).**
+  Tests replace it with `FakeGoogle` from [src/test/signInFakes.ts](src/test/signInFakes.ts). `api/`
+  cannot import `auth/` (it is the lower layer), so `auth/` hands itself to `api/session.ts` instead.
+
+To use sign-in locally, add `http://localhost:5173` and `http://localhost:4173` as authorised
+JavaScript origins on the OAuth client, start the client with `GOOGLE_CLIENT_ID` set, and start the
+API with `Authentication__Mode=Google`, `Authentication__Google__ClientId` and
+`Authentication__AllowedEmails__0` (Development switches sign-in off only by default).
 
 ## Layout
 
 ```
 src/
   api/          typed fetch over /api, the read functions, and the query hooks
+  auth/         sign-in: the held token, Google Identity Services, the sign-in screen and prompt
   capture/      Home's capture link, the QR scanner module, and the review rules
   components/   the header, the review banner and the recent list
   format/       amounts and dates, en-GB and EUR in one place

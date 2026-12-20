@@ -11,7 +11,7 @@ namespace Expenses.Api;
 /// </summary>
 /// <remarks>
 /// Both are cheap and unauthenticated, which is what a container runtime, a load balancer and
-/// Railway all assume. They replace <c>/openapi/v1.json</c> and <c>/units</c> as the healthcheck
+/// Railway all assume: they opt out of the sign-in fallback policy explicitly (add-google-sign-in). They replace <c>/openapi/v1.json</c> and <c>/units</c> as the healthcheck
 /// targets: the first exists only in Development, and the second was a ledger read standing in for
 /// a probe, which meant a probe that grew a page of rows as the ledger did.
 /// </remarks>
@@ -29,13 +29,13 @@ public static class HealthEndpoints
         {
             Predicate = _ => false,
             ResponseWriter = Write,
-        });
+        }).AllowAnonymous();
 
         app.MapHealthChecks(ReadinessPath, new HealthCheckOptions
         {
             Predicate = registration => registration.Tags.Contains(HealthTags.Ready),
             ResponseWriter = Write,
-        });
+        }).AllowAnonymous();
 
         return app;
     }

@@ -46,8 +46,9 @@ decides which origins may call it:
 | --- | --- | --- |
 | `Cors:AllowedOrigins` | *(none)* | Exact origins (scheme, host, port) allowed to call from a browser. Development lists `http://localhost:5173`, `https://localhost:5173` and `http://localhost:4173`. Empty or absent allows no origin at all. An entry that is not a plain http(s) origin (a `*`, a path, a query, another scheme) stops the host at startup, naming the entry. In the environment: `Cors__AllowedOrigins__N`, with `N` past the last index `appsettings.Development.json` uses. |
 
-Allowed origins may use `GET`, `POST`, `PUT` and `DELETE` with `accept` and `content-type` headers,
-never credentials. An error response carries the same headers as a success, so a client on another
+Allowed origins may use `GET`, `POST`, `PUT` and `DELETE` with `accept`, `content-type` and
+`authorization` headers, never credentials. The sign-in token travels in `authorization`, not in a
+cookie. An error response carries the same headers as a success, so a client on another
 origin can still read the error's message.
 
 HTTPS takes no code, only Kestrel's own settings: `ASPNETCORE_HTTPS_PORTS` plus
@@ -56,6 +57,35 @@ is never redirected, because e2e and the healthcheck both use it.
 [`docker-compose.lan.yml`](../docker-compose.lan.yml) does exactly this for `FE_HOST=1 ./up.sh`,
 serving `https://<LAN_HOST>:5443` so a phone on the LAN can use the browser client (`HttpsTests`
 pins both halves).
+
+### Sign-in
+
+Every request needs a Google ID token for an allowed address, sent as `Authorization: Bearer`,
+except the two health probes and CORS preflights (add-google-sign-in). The API checks the token
+against Google's published keys, its issuer (`accounts.google.com`, with or without `https://`), its
+audience, its expiry (five minutes' clock skew) and `email_verified`, then the address against the
+allowlist, ignoring case.
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `Authentication:Mode` | `Google` (Development: `Off`) | `Off` accepts every request without a token. Honoured only in Development: any other environment refuses to start with it. Absent means `Google`. |
+| `Authentication:Google:ClientId` | *(none)* | The OAuth client ID a token's audience must name. Required unless `Off`. In the environment: `Authentication__Google__ClientId`. |
+| `Authentication:AllowedEmails` | *(none)* | The addresses allowed in. Required unless `Off`. An entry that is not an email address stops the host, naming it. In the environment: `Authentication__AllowedEmails__0`, `__1`, … |
+
+A host that requires sign-in and is missing either setting refuses to start rather than answering
+anyone. Refusals use the usual error shape:
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 401 | `auth.unauthenticated` | No token, or one this API does not accept. The client renews it and retries once. Why it was rejected goes to the log, not to the caller. |
+| 403 | `auth.forbidden` | A valid token for an address not on the list. The log records the address and Google subject, so it can be added if it belongs. |
+
+Local `dotnet run`, `docker compose`, the LAN phone setup and e2e all run as Development, so
+`Off` applies and nothing changes for them. The integration tests sign their own Google-shaped
+tokens with a key generated per run (`Harness/GoogleTokens.cs`), so they never reach Google.
+
+**The MCP host has no sign-in.** It reads and writes the same ledger, so a deployed MCP host
+leaves the ledger open even though the API is closed. Securing it is a separate change.
 
 ## Database provisioning
 
@@ -211,6 +241,8 @@ the container, so a database blink does not take the host with it.
 | `Extraction__Vision__ApiKey` | the Anthropic key (sealed variable) |
 | `RAILWAY_RUN_UID` | `0` |
 | `RAILWAY_DOCKERFILE_PATH` | `/BE/Expenses.Api/Dockerfile` — the Dockerfile is below the root directory, so it is not auto-detected |
+| `Authentication__Google__ClientId` | the OAuth client ID (see "Google sign-in" below) |
+| `Authentication__AllowedEmails__0` | the one Google address allowed to use the ledger — a variable, never committed |
 
 - **The connection string is in Npgsql's key/value form, not `DATABASE_URL`.** Railway's
   `DATABASE_URL` is a `postgres://` URI, which Npgsql does not accept. It also names the `railway`
@@ -227,7 +259,16 @@ the container, so a database blink does not take the host with it.
 | Variable | Value |
 | --- | --- |
 | `API_URL` | `https://expenses-api-production-4d79.up.railway.app` |
+| `GOOGLE_CLIENT_ID` | the same OAuth client ID as the API's |
 | `PREVIEW_ALLOWED_HOSTS` | `${{RAILWAY_PUBLIC_DOMAIN}},healthcheck.railway.app` — Railway's healthcheck is sent with `Host: healthcheck.railway.app` |
+
+**Google sign-in.** In Google Cloud Console, create an OAuth client of type *Web application*. Add
+`https://expenses-frontend-production-2e52.up.railway.app`, `http://localhost:5173` and
+`http://localhost:4173` as authorised JavaScript origins; no redirect URI is needed, because the
+client receives the token in the page. Leave the consent screen in *Testing* with the allowed
+account as its one test user: the `openid email profile` scopes need no verification by Google. Put
+the client ID in both services' variables above. Deploy the API first: until the client has
+`GOOGLE_CLIENT_ID`, it tells the user that sign-in is not configured.
 
 **Create the database once, before the first API deploy.** Railway's Postgres service creates a
 database named `railway` with the image defaults, and the provisioning check refuses it. Run
@@ -236,8 +277,9 @@ either with `railway connect Postgres` and pasting the statement, or with `psql`
 public TCP proxy URL. It runs once for the life of the service. A migration cannot do this, and
 the runtime host is not given `CREATEDB` rights.
 
-**The API has no authentication, and it now has a public URL.** CORS decides which web pages can
-read responses in a browser. It does not stop anyone calling the API directly.
+**The API requires sign-in on Railway** (see "Sign-in"). Without `Authentication__Google__ClientId`
+and `Authentication__AllowedEmails__0`, a deploy fails to start, and Railway keeps the previous
+deployment running. CORS still decides only which web pages can read responses in a browser.
 
 Seeding is split by mutability (D15): `Units` are `HasData` rows because nobody edits them,
 categories are upserted by `Code` so a user's rename and a user's own categories survive a re-run.

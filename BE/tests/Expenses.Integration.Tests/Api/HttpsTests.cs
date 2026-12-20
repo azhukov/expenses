@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Expenses.Integration.Tests.Harness;
@@ -129,8 +130,15 @@ public sealed class HttpsTests(PostgresFixture postgres) : IAsyncLifetime
         Assert.NotNull(error);
     }
 
+    /// <remarks>
+    /// A client of its own, because these hosts run on real Kestrel rather than the factory's test
+    /// server, so it carries the harness's sign-in token itself.
+    /// </remarks>
     private static HttpClient Client(Func<HttpRequestMessage, X509Certificate2?, X509Chain?, System.Net.Security.SslPolicyErrors, bool> validate)
-        => new(new HttpClientHandler { AllowAutoRedirect = false, ServerCertificateCustomValidationCallback = validate });
+        => new(new HttpClientHandler { AllowAutoRedirect = false, ServerCertificateCustomValidationCallback = validate })
+        {
+            DefaultRequestHeaders = { Authorization = new AuthenticationHeaderValue("Bearer", GoogleTokens.Issue()) },
+        };
 
     private static string[] ServerAddresses(ExpensesApi host)
         => [.. host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses];

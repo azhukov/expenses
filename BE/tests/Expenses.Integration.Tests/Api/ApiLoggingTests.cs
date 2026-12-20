@@ -21,7 +21,9 @@ public sealed class ApiLoggingTests(PostgresFixture postgres) : IAsyncLifetime
     [Fact]
     public async Task Log_file_appears_under_logs_with_the_startup_line()
     {
-        await using (var api = new ExpensesApi(postgres.ConnectionString) { ContentRoot = _contentRoot })
+        // The isolated content root has no appsettings.Development.json, so nothing switches sign-in
+        // off and the host would refuse to start without sign-in settings (add-google-sign-in D3).
+        await using (var api = new ExpensesApi(postgres.ConnectionString) { ContentRoot = _contentRoot, SignIn = true })
         {
             // Forces the host to actually start rather than lazily build on first request.
             using var client = api.CreateClient();

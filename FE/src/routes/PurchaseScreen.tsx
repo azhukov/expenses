@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 
-import { LedgerError, ledgerUrl } from '../api/client'
+import { LedgerError } from '../api/client'
 import {
   queryKeys,
   refreshAfterPurchaseChange,
@@ -11,6 +11,7 @@ import {
   usePurchase,
   useUnits,
 } from '../api/queries'
+import { getReceiptImage } from '../api/reads'
 import type { CategoryView, PurchaseView, UnitView } from '../api/types'
 import { markPurchaseReviewed } from '../api/writes'
 import { DeletePurchaseDialog } from '../components/DeletePurchaseDialog'
@@ -188,11 +189,7 @@ function Loaded({ purchase, onLeave }: { purchase: PurchaseView; onLeave: () => 
 
       {purchase.hasReceiptImage ? (
         <figure className={styles.receipt} data-testid="receipt-frame">
-          <img
-            className={styles.image}
-            src={ledgerUrl(`/purchases/${purchase.id}/receipt/content`)}
-            alt="Receipt"
-          />
+          <ReceiptImage purchaseId={purchase.id} />
         </figure>
       ) : null}
 
@@ -240,4 +237,46 @@ function Lines({
       ))}
     </ul>
   )
+}
+
+/**
+ * The receipt image, fetched with the sign-in token and shown from its bytes (add-google-sign-in
+ * D8). A failure is said where the image would be, and the rest of the purchase stays as it is.
+ */
+function ReceiptImage({ purchaseId }: { purchaseId: number }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    let created: string | null = null
+
+    getReceiptImage(purchaseId).then(
+      image => {
+        if (!cancelled) {
+          created = URL.createObjectURL(image)
+          setUrl(created)
+        }
+      },
+      () => {
+        if (!cancelled) {
+          setFailed(true)
+        }
+      },
+    )
+
+    return () => {
+      cancelled = true
+
+      if (created) {
+        URL.revokeObjectURL(created)
+      }
+    }
+  }, [purchaseId])
+
+  if (failed) {
+    return <p className={styles.imageFailure}>The receipt image could not be loaded.</p>
+  }
+
+  return url ? <img className={styles.image} src={url} alt="Receipt" /> : null
 }

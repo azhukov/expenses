@@ -63,3 +63,11 @@ export function exportPurchases(range?: DateRange): Promise<Blob> {
 
   return readBlob(`/purchases/export${query}`, 'text/csv')
 }
+
+/**
+ * A purchase's receipt image, as the bytes the ledger stored. Read as a file rather than pointed at
+ * from an `<img>`, because an image element cannot carry the sign-in token (add-google-sign-in D8).
+ */
+export function getReceiptImage(id: number): Promise<Blob> {
+  return readBlob(`/purchases/${id}/receipt/content`, 'image/*')
+}

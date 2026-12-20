@@ -25,10 +25,11 @@ public static class CrossOriginAccess
         return services.AddCors(options => options.AddPolicy(PolicyName, policy => policy
             .WithOrigins(origins)
 
-            // Exactly what the client sends and nothing more: there is no authentication to lean on,
-            // so the allowed surface should not be wider than the one in use.
+            // Exactly what the client sends and nothing more. `authorization` carries the sign-in
+            // token as a header rather than a cookie, which is why credentials stay disallowed
+            // (add-google-sign-in D1).
             .WithMethods("GET", "POST", "PUT", "DELETE")
-            .WithHeaders("accept", "content-type")
+            .WithHeaders("accept", "content-type", "authorization")
             .SetPreflightMaxAge(TimeSpan.FromMinutes(10))));
     }
 

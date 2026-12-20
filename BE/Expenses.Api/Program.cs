@@ -48,6 +48,10 @@ builder.Services.AddOpenApi();
 // The browser client is served from an origin of its own, so which origins may call is configuration.
 builder.Services.AddExpensesCrossOriginAccess(builder.Configuration);
 
+// Read before the host is built, so a host that cannot enforce sign-in never starts (add-google-sign-in D3).
+SignInSettings signIn = SignIn.Read(builder.Configuration, builder.Environment);
+builder.Services.AddExpensesSignIn(signIn);
+
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
 {
     // The limit is refused before the body is buffered rather than after (D11).
@@ -75,10 +79,21 @@ if (allowedOrigins.Length == 0)
         CrossOriginAccess.SettingKey);
 }
 
+if (!signIn.Required)
+{
+    app.Logger.LogWarning(
+        "Sign-in is switched off under {SettingKey}: every request is accepted without a token. Allowed only in Development.",
+        SignIn.ModeKey);
+}
+
 // Outermost, so a request is judged before anything else answers it. The headers are added when the
 // response starts, so an error the handler below writes carries them too (CorsTests pins that).
 app.UseExpensesCrossOriginAccess();
 app.UseExpensesErrors();
+
+// After CORS and the error handler, so a refusal carries the cross-origin headers and leaves in the
+// interface's error shape (add-google-sign-in D2).
+app.UseExpensesSignIn(signIn);
 
 if (app.Environment.IsDevelopment())
 {

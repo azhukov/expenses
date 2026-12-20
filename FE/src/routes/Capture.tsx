@@ -11,6 +11,7 @@ import {
   recordPurchase,
   type SuppliedFiscalPayload,
 } from '../api/writes'
+import { useSignIn } from '../auth/useSignIn'
 import { fiscalNoticeOf } from '../capture/fiscalNotice'
 import { confirmationOf, type Edits } from '../capture/review'
 import { startScanning } from '../capture/scanner'
@@ -41,6 +42,15 @@ export function Capture() {
 
   const [isScanning, setIsScanning] = useState(true)
   const [hint, setHint] = useState(false)
+
+  // A capture and its review should not begin on a token about to expire, so one with under ten
+  // minutes left is renewed now. Silently and without waiting: nothing may stand between the
+  // capture action and the camera, and a renewal that needs the user is left to the first refused
+  // request, which keeps this screen as it is (add-google-sign-in D7).
+  const { signIn } = useSignIn()
+  useEffect(() => {
+    signIn?.renewIfExpiring()
+  }, [signIn])
 
   /** The payload read, while the ledger is fetching its invoice or after it could not be reached. */
   const [read, setRead] = useState<SuppliedFiscalPayload | null>(null)

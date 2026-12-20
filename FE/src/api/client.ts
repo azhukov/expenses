@@ -1,3 +1,5 @@
+import type { ServedConfig } from './servedConfig'
+import { signInSession } from './session'
 import type { ErrorResponse } from './types'
 
 /**
@@ -34,7 +36,7 @@ export class LedgerError extends Error {
 declare global {
   interface Window {
     /** Set by `/config.js`, which the server serving the client writes from its own environment. */
-    __EXPENSES_CONFIG__?: { apiUrl: string }
+    __EXPENSES_CONFIG__?: ServedConfig
   }
 }
 
@@ -68,17 +70,10 @@ function isErrorResponse(body: unknown): body is ErrorResponse {
  * not exist.
  */
 export async function read<T>(path: string, init?: RequestInit): Promise<T> {
-  const url = ledgerUrl(path)
-  let response: Response
-
-  try {
-    response = await fetch(url, {
-      headers: { accept: 'application/json' },
-      ...init,
-    })
-  } catch {
-    throw new LedgerError('The ledger could not be reached.')
-  }
+  const response = await ledgerFetch(path, {
+    headers: { accept: 'application/json' },
+    ...init,
+  })
 
   if (!response.ok) {
     throw await failureOf(response)
@@ -93,14 +88,7 @@ export async function read<T>(path: string, init?: RequestInit): Promise<T> {
  * usual JSON error shape whatever was asked for.
  */
 export async function readBlob(path: string, accept: string): Promise<Blob> {
-  const url = ledgerUrl(path)
-  let response: Response
-
-  try {
-    response = await fetch(url, { headers: { accept } })
-  } catch {
-    throw new LedgerError('The ledger could not be reached.')
-  }
+  const response = await ledgerFetch(path, { headers: { accept } })
 
   if (!response.ok) {
     throw await failureOf(response)
@@ -133,23 +121,74 @@ export async function failureOf(response: Response): Promise<LedgerError> {
  * through here: a body that is not JSON is a different call, not a parameter of this one.
  */
 export async function send<T>(path: string, body: unknown, init?: RequestInit): Promise<T> {
-  const url = ledgerUrl(path)
-  let response: Response
-
-  try {
-    response = await fetch(url, {
-      method: 'POST',
-      headers: { accept: 'application/json', 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      ...init,
-    })
-  } catch {
-    throw new LedgerError('The ledger could not be reached.')
-  }
+  const response = await ledgerFetch(path, {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    ...init,
+  })
 
   if (!response.ok) {
     throw await failureOf(response)
   }
 
   return (await response.json()) as T
+}
+
+/**
+ * Every request the client sends the ledger goes through here, so that signing it and recovering
+ * from a refusal happen in one place (add-google-sign-in D6). Resolves with the ledger's response,
+ * successful or not; callers judge it as before.
+ *
+ * - The held token, if any, travels as a bearer credential.
+ * - A 401 asks sign-in for a new token, silently first and then from the user over the current
+ *   screen, and repeats the request once with the same body. A second 401 ends the session.
+ * - A 403 tells sign-in that this account may not use the ledger. It is not repeated.
+ * - A 401 where the client signs in no-one is reported as missing configuration, because no amount
+ *   of retrying will fix it.
+ */
+export async function ledgerFetch(path: string, init: RequestInit): Promise<Response> {
+  const url = ledgerUrl(path)
+  const session = signInSession()
+  let response = await attempt(url, init, session?.token() ?? null)
+
+  if (response.status === 401) {
+    if (!session) {
+      const refusal = await failureOf(response)
+      throw new LedgerError('Sign-in is not configured for this client.', {
+        code: refusal.code,
+        status: 401,
+        correlationId: refusal.correlationId,
+      })
+    }
+
+    const renewed = (await session.renew()) ?? (await session.askUser())
+
+    if (renewed) {
+      response = await attempt(url, init, renewed)
+
+      if (response.status === 401) {
+        session.expired()
+      }
+    }
+  }
+
+  if (response.status === 403 && session) {
+    session.forbidden()
+  }
+
+  return response
+}
+
+/** One attempt, with the token added to the headers the call already sends. */
+async function attempt(url: string, init: RequestInit, token: string | null): Promise<Response> {
+  const headers = token
+    ? { ...Object.fromEntries(new Headers(init.headers)), authorization: `Bearer ${token}` }
+    : init.headers
+
+  try {
+    return await fetch(url, { ...init, headers })
+  } catch {
+    throw new LedgerError('The ledger could not be reached.')
+  }
 }

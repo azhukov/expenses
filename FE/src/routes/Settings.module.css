@@ -127,3 +127,19 @@
 .failure {
   color: var(--colour-failure);
 }
+
+/* The account section (add-google-sign-in): who is signed in, and the one way out. */
+.account {
+  color: var(--colour-ink-muted);
+}
+
+.email {
+  color: var(--colour-ink);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.signOut {
+  composes: button button-quiet from global;
+  align-self: flex-start;
+}

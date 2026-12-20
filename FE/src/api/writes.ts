@@ -1,4 +1,4 @@
-import { failureOf, LedgerError, ledgerUrl, send } from './client'
+import { failureOf, ledgerFetch, send } from './client'
 import type {
   CaptureResult,
   ExtractionState,
@@ -33,18 +33,11 @@ export async function captureReceipt(
     form.append('fiscalQr', fiscalQr)
   }
 
-  const url = ledgerUrl('/receipts/capture')
-  let response: Response
-
-  try {
-    response = await fetch(url, {
-      method: 'POST',
-      headers: { accept: 'application/json' },
-      body: form,
-    })
-  } catch {
-    throw new LedgerError('The ledger could not be reached.')
-  }
+  const response = await ledgerFetch('/receipts/capture', {
+    method: 'POST',
+    headers: { accept: 'application/json' },
+    body: form,
+  })
 
   if (!response.ok) {
     throw await failureOf(response)
@@ -161,14 +154,10 @@ export function markPurchaseReviewed(id: number): Promise<PurchaseView> {
  * purchase already gone is refused with `purchase.not_found`.
  */
 export async function deletePurchase(id: number): Promise<void> {
-  const url = ledgerUrl(`/purchases/${id}`)
-  let response: Response
-
-  try {
-    response = await fetch(url, { method: 'DELETE', headers: { accept: 'application/json' } })
-  } catch {
-    throw new LedgerError('The ledger could not be reached.')
-  }
+  const response = await ledgerFetch(`/purchases/${id}`, {
+    method: 'DELETE',
+    headers: { accept: 'application/json' },
+  })
 
   if (!response.ok) {
     throw await failureOf(response)
@@ -187,14 +176,13 @@ export function addUnitAlias(unitCode: string, alias: string): Promise<UnitView>
  */
 export async function removeUnitAlias(unitCode: string, alias: string): Promise<void> {
   const query = new URLSearchParams({ alias })
-  const url = ledgerUrl(`/units/${encodeURIComponent(unitCode)}/aliases?${query.toString()}`)
-  let response: Response
-
-  try {
-    response = await fetch(url, { method: 'DELETE', headers: { accept: 'application/json' } })
-  } catch {
-    throw new LedgerError('The ledger could not be reached.')
-  }
+  const response = await ledgerFetch(
+    `/units/${encodeURIComponent(unitCode)}/aliases?${query.toString()}`,
+    {
+      method: 'DELETE',
+      headers: { accept: 'application/json' },
+    },
+  )
 
   if (!response.ok) {
     throw await failureOf(response)
@@ -209,14 +197,10 @@ export async function removeUnitAlias(unitCode: string, alias: string): Promise<
  */
 export async function clearLedger(expectedCount: number): Promise<number> {
   const query = new URLSearchParams({ expectedCount: String(expectedCount) })
-  const url = ledgerUrl(`/purchases?${query.toString()}`)
-  let response: Response
-
-  try {
-    response = await fetch(url, { method: 'DELETE', headers: { accept: 'application/json' } })
-  } catch {
-    throw new LedgerError('The ledger could not be reached.')
-  }
+  const response = await ledgerFetch(`/purchases?${query.toString()}`, {
+    method: 'DELETE',
+    headers: { accept: 'application/json' },
+  })
 
   if (!response.ok) {
     throw await failureOf(response)

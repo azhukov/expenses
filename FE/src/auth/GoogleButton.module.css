@@ -1,0 +1,6 @@
+/* Google draws the button inside; the slot keeps the touch target from collapsing while it loads. */
+.slot {
+  min-height: 44px;
+  display: flex;
+  justify-content: center;
+}

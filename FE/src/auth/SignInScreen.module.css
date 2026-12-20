@@ -1,0 +1,44 @@
+/* Centred on the page, inside the safe area, like every other full screen. */
+.page {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  padding-top: calc(var(--space-5) + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(var(--space-5) + env(safe-area-inset-left, 0px));
+  padding-right: calc(var(--space-5) + env(safe-area-inset-right, 0px));
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 24rem;
+  text-align: center;
+}
+
+.title {
+  font-size: var(--text-4);
+}
+
+.lede {
+  color: var(--colour-ink-muted);
+}
+
+.refusal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  background: var(--colour-attention-surface);
+  color: var(--colour-attention);
+  border-radius: var(--radius);
+}
+
+.account {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}

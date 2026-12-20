@@ -6,11 +6,13 @@ using Microsoft.EntityFrameworkCore;
 namespace Expenses.Integration.Tests.Api;
 
 /// <summary>
-/// Scenarios from api-surface: "The host has a Railway environment".
+/// Scenarios from api-surface: "The host has a Railway environment", and from access-control: "The
+/// Railway environment requires sign-in".
 /// </summary>
 /// <remarks>
 /// No origin or migration setting is passed in: what is under test is exactly what
-/// appsettings.Railway.json gives a host started as <c>Railway</c>.
+/// appsettings.Railway.json gives a host started as <c>Railway</c>. The sign-in settings are the
+/// harness's, standing in for the Railway service variables that are never committed.
 /// </remarks>
 [Collection(PostgresCollection.Name)]
 public sealed class RailwayEnvironmentTests(PostgresFixture postgres) : IAsyncLifetime
@@ -48,6 +50,17 @@ public sealed class RailwayEnvironmentTests(PostgresFixture postgres) : IAsyncLi
         var response = await client.SendAsync(FromOrigin("/categories", "http://localhost:5173"));
 
         Assert.Null(AllowedOrigin(response));
+    }
+
+    [Fact]
+    public async Task Railway_refuses_an_anonymous_request()
+    {
+        using var client = Host(postgres.ConnectionString).CreateClient();
+        client.DefaultRequestHeaders.Authorization = null;
+
+        var response = await client.GetAsync("/categories");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]

@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from 'react-router'
 
+import { SignInGate } from './auth/SignInGate'
+import { startSignIn } from './auth/startSignIn'
 import { ErrorBoundary } from './ErrorBoundary'
 import { router } from './routes/routes'
 
@@ -22,11 +24,16 @@ function createQueryClient() {
 
 const queryClient = createQueryClient()
 
+// Once per page, before anything reads the ledger, so the first request is already signed.
+const signIn = startSignIn(window.__EXPENSES_CONFIG__)
+
 export function App() {
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
+        <SignInGate signIn={signIn}>
+          <RouterProvider router={router} />
+        </SignInGate>
       </QueryClientProvider>
     </ErrorBoundary>
   )

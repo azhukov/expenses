@@ -5,8 +5,8 @@ import react from '@vitejs/plugin-react'
 import { loadEnv, type Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
 
-import { LEDGER_ADDRESS_SETTING, parseLedgerAddress } from './src/api/ledgerAddress.ts'
 import { PREVIEW_HOSTS_SETTING, parsePreviewHosts } from './src/api/previewHosts.ts'
+import { servedConfig } from './src/api/servedConfig.ts'
 
 // `FE_HTTPS=1` serves the client over HTTPS with a self-signed certificate. A phone reaches the dev
 // server on a LAN address, which — unlike localhost — is not a secure context, and the camera is
@@ -21,7 +21,7 @@ const https = !!process.env.FE_HTTPS
  * `dist/` has to serve the same script from its own environment.
  *
  * A missing or malformed address stops the server here, rather than serving a client that fails
- * every request. There is no proxy: the API decides which origins may call it (CORS, D2).
+ * every request. `GOOGLE_CLIENT_ID`, when set, travels the same way and turns sign-in on. There is no proxy: the API decides which origins may call it (CORS, D2).
  */
 function ledgerAddress(): Plugin {
   let mode = 'development'
@@ -29,11 +29,9 @@ function ledgerAddress(): Plugin {
 
   const serve = () => {
     const env = loadEnv(mode, root, '')
-    const script = `window.__EXPENSES_CONFIG__ = ${JSON.stringify({
-      apiUrl: parseLedgerAddress(
-        process.env[LEDGER_ADDRESS_SETTING] ?? env[LEDGER_ADDRESS_SETTING],
-      ),
-    })}\n`
+    const script = `window.__EXPENSES_CONFIG__ = ${JSON.stringify(
+      servedConfig(key => process.env[key] ?? env[key]),
+    )}\n`
 
     return (request: IncomingMessage, response: ServerResponse, next: () => void) => {
       if (request.url?.split('?')[0] !== '/config.js') {

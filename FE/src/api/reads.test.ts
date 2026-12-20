@@ -4,6 +4,7 @@ import {
   countPurchases,
   exportPurchases,
   getPurchase,
+  getReceiptImage,
   listCategories,
   listMerchants,
   listPurchases,
@@ -95,5 +96,15 @@ describe('The export addresses the API', () => {
     expect(requestedPath()).toBe(
       'http://ledger.test:9000/purchases/export?from=2026-10-05&to=2026-10-12',
     )
+  })
+})
+
+describe('The receipt image is loaded with the token', () => {
+  it("reads a purchase's receipt image as a file from the ledger", async () => {
+    const image = new Blob(['jpeg'], { type: 'image/jpeg' })
+    fetchMock.mockResolvedValue({ ok: true, status: 200, blob: async () => image })
+
+    await expect(getReceiptImage(42)).resolves.toBe(image)
+    expect(requestedPath()).toBe('http://ledger.test:9000/purchases/42/receipt/content')
   })
 })

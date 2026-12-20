@@ -99,6 +99,17 @@ public sealed class CorsTests(PostgresFixture postgres) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_sign_in_header_is_allowed()
+    {
+        using var client = Host(Allowed).CreateClient();
+
+        var response = await client.SendAsync(Preflight("/purchases", "GET", "authorization"));
+
+        Assert.Equal(Allowed, AllowedOrigin(response));
+        Assert.Contains("authorization", Header(response, "Access-Control-Allow-Headers"), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task An_error_response_is_readable_cross_origin_when_the_request_cannot_be_read()
     {
         using var client = Host(Allowed).CreateClient();

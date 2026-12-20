@@ -1,10 +1,16 @@
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Expenses.Infrastructure;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 namespace Expenses.Integration.Tests.Harness;
 
@@ -33,6 +39,47 @@ public sealed class ExpensesApi(string connectionString, params (string Key, str
     /// </summary>
     public string? Environment { get; init; }
 
+    /// <summary>
+    /// Whether the host requires sign-in, trusting <see cref="GoogleTokens"/> in place of Google, with
+    /// <see cref="GoogleTokens.Owner"/> as the one allowed address, and whether clients it creates
+    /// carry a token for that address. Left unset, it is on for any environment but Development,
+    /// because only Development may run without sign-in (add-google-sign-in D3).
+    /// </summary>
+    public bool? SignIn { get; init; }
+
+    private bool SignsIn => SignIn ?? (Environment is not null && Environment != Environments.Development);
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+
+        if (!SignsIn)
+        {
+            return;
+        }
+
+        // Test services are applied after the host's own, so this post-configuration runs after the
+        // one JwtBearer registers and replaces the Google discovery it would otherwise fetch.
+        builder.ConfigureTestServices(services => services.PostConfigure<JwtBearerOptions>(
+            JwtBearerDefaults.AuthenticationScheme,
+            options =>
+            {
+                var configuration = GoogleTokens.Configuration();
+                options.Configuration = configuration;
+                options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration);
+            }));
+    }
+
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+
+        if (SignsIn)
+        {
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", GoogleTokens.Issue());
+        }
+    }
+
     protected override IHost CreateHost(IHostBuilder builder)
     {
         if (Environment is not null)
@@ -48,6 +95,14 @@ public sealed class ExpensesApi(string connectionString, params (string Key, str
             // the same images.
             ["Extraction:DrainInBackground"] = "false",
         };
+
+        if (SignsIn)
+        {
+            // Before the test's own settings, so a test can replace any of them.
+            configuration["Authentication:Mode"] = "Google";
+            configuration["Authentication:Google:ClientId"] = GoogleTokens.ClientId;
+            configuration["Authentication:AllowedEmails:0"] = GoogleTokens.Owner;
+        }
 
         foreach (var (key, value) in settings)
         {

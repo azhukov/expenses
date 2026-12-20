@@ -5,7 +5,13 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LedgerError } from '../api/client'
+import { setSignInSession } from '../api/session'
 import type { UnitView } from '../api/types'
+import { HELD_TOKEN_KEY } from '../auth/heldToken'
+import { SignIn } from '../auth/signIn'
+import { SignInGate } from '../auth/SignInGate'
+import { FakeGoogle, idToken } from '../test/signInFakes'
+
 import { routes } from './routes'
 import { Settings } from './Settings'
 
@@ -253,5 +259,60 @@ describe('The ledger can be cleared from the settings screen', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: /cancel/i }))
     expect(within(await sectionOf('Pack')).getByLabelText(/new alias for pack/i)).toBeEnabled()
+  })
+})
+
+describe('The user can see who is signed in and sign out', () => {
+  function renderSignedIn(google: FakeGoogle) {
+    const signIn = new SignIn('client.apps.googleusercontent.com', google)
+    setSignInSession(signIn)
+    google.issue(idToken('owner@example.com', Date.now() + 3_600_000))
+
+    const router = createMemoryRouter([{ path: '/settings', element: <Settings /> }], {
+      initialEntries: ['/settings'],
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    render(
+      <QueryClientProvider client={client}>
+        <SignInGate signIn={signIn}>
+          <RouterProvider router={router} />
+        </SignInGate>
+      </QueryClientProvider>,
+    )
+
+    return signIn
+  }
+
+  afterEach(() => {
+    setSignInSession(null)
+    localStorage.clear()
+  })
+
+  it('the signed-in account is shown', async () => {
+    renderSignedIn(new FakeGoogle())
+
+    const account = await sectionOf('Account')
+    expect(within(account).getByText('owner@example.com')).toBeInTheDocument()
+  })
+
+  it('signing out returns to sign-in', async () => {
+    const google = new FakeGoogle()
+    renderSignedIn(google)
+
+    await userEvent.click(await screen.findByRole('button', { name: /sign out/i }))
+
+    expect(screen.getByRole('heading', { name: /sign in/i })).toBeInTheDocument()
+    expect(localStorage.getItem(HELD_TOKEN_KEY)).toBeNull()
+    expect(new SignIn('client.apps.googleusercontent.com', new FakeGoogle()).state().status).toBe(
+      'signed-out',
+    )
+  })
+
+  it('offers no account section where nobody signs in', async () => {
+    renderSettings()
+
+    await sectionOf('Units')
+    expect(screen.queryByRole('region', { name: /^account/i })).not.toBeInTheDocument()
   })
 })
