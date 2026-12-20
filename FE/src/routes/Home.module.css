@@ -42,7 +42,8 @@
 .tools {
   flex: 0 0 auto;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
   padding: 0 var(--space-4) var(--space-2);
   padding-left: calc(var(--space-4) + env(safe-area-inset-left, 0px));
@@ -51,6 +52,25 @@
 }
 
 /* Quiet in weight, not in size: every control keeps the 44px touch target. */
+/* The signed-in account: the tools' quiet text, cut short rather than wrapped (polish-sign-out). */
+.account {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--colour-ink-muted);
+  font-size: var(--text-1);
+}
+
+/* Settings and Export stay together at the right, whether or not an account is named. */
+.toolLinks {
+  flex: 0 0 auto;
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
 .tool {
   display: inline-flex;
   align-items: center;

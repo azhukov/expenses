@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, type ReactNode } from 'react'
 
 import type { SignIn } from './signIn'
 import { SignInContext } from './signInContext'
@@ -27,6 +28,17 @@ export function SignInGate({ signIn, children }: Props) {
 
 function Gate({ children }: { children: ReactNode }) {
   const { signIn, state } = useSignIn()
+  const queryClient = useQueryClient()
+  const status = state?.status ?? null
+
+  // Every way out of signed-in — signing out, a session ending, a refused account, another tab —
+  // lands here, so the ledger data loaded under that sign-in is dropped in one place. The routes
+  // are already unmounted by then, so no screen is observing it (polish-sign-out D3).
+  useEffect(() => {
+    if (status !== null && status !== 'signed-in') {
+      queryClient.clear()
+    }
+  }, [status, queryClient])
 
   if (!signIn || !state) {
     return <>{children}</>

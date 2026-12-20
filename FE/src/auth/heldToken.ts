@@ -43,8 +43,33 @@ export function decodeToken(token: string): HeldToken | null {
 
 /** The held token, or null where none is held, it cannot be read, or it has expired. */
 export function readHeldToken(now: number): HeldToken | null {
-  const stored = storage()?.getItem(HELD_TOKEN_KEY)
+  return parseHeldToken(storage()?.getItem(HELD_TOKEN_KEY) ?? null, now)
+}
 
+/**
+ * Calls back whenever another tab changes the held token: with the token it now holds, or with
+ * null where it was removed, cleared with the rest of storage, or holds nothing usable. Browsers
+ * send this event only to the other tabs, never to the one that wrote (polish-sign-out D4).
+ * Returns the function that stops listening.
+ */
+export function watchHeldToken(
+  onChange: (held: HeldToken | null) => void,
+  now: () => number,
+  target: EventTarget = window,
+): () => void {
+  const listener = (event: Event) => {
+    const { key, newValue } = event as StorageEvent
+
+    if (key === HELD_TOKEN_KEY || key === null) {
+      onChange(parseHeldToken(key === null ? null : newValue, now()))
+    }
+  }
+
+  target.addEventListener('storage', listener)
+  return () => target.removeEventListener('storage', listener)
+}
+
+function parseHeldToken(stored: string | null, now: number): HeldToken | null {
   if (!stored) {
     return null
   }

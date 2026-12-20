@@ -155,6 +155,15 @@ sends it as `Authorization: Bearer` (add-google-sign-in).
 - **Capture renews early.** Opening capture with under ten minutes left starts a silent renewal,
   without waiting for it, because nothing may stand between the capture action and the camera.
 - **The receipt image is fetched**, not pointed at, because an `<img>` cannot carry the token.
+- **Who is signed in.** Home names the account (the part before the `@`) at the left of its tools
+  row; Settings shows the full address and **Sign out** as its first section (polish-sign-out).
+- **Leaving sign-in drops the cache.** Whenever the status leaves `signed-in` — signing out, a
+  session ending after a failed renewal, a refused account, or another tab signing out —
+  `SignInGate` clears the React Query cache, so nothing loaded under that sign-in outlives it.
+- **Tabs share sign-in** through the `storage` event on `expenses.signIn`: signing out in one tab
+  signs out the others, and a token obtained in one (signing in or renewing) is used by all, closing
+  any "Sign in again" prompt waiting for it. The iOS home-screen app keeps its own storage, apart
+  from Safari, so it does not share sign-in with a Safari tab.
 - **Google's library is the one thing behind [src/auth/googleIdentity.ts](src/auth/googleIdentity.ts).**
   Tests replace it with `FakeGoogle` from [src/test/signInFakes.ts](src/test/signInFakes.ts). `api/`
   cannot import `auth/` (it is the lower layer), so `auth/` hands itself to `api/session.ts` instead.

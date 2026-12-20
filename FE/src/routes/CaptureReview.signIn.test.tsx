@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -5,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setSignInSession } from '../api/session'
 import type { CaptureResult } from '../api/types'
 import { recordPurchase } from '../api/writes'
+import { HELD_TOKEN_KEY } from '../auth/heldToken'
 import { SignIn } from '../auth/signIn'
 import { SignInGate } from '../auth/SignInGate'
 import { confirmationOf } from '../capture/review'
@@ -13,7 +15,8 @@ import { FakeGoogle, idToken } from '../test/signInFakes'
 import { CaptureReview } from './CaptureReview'
 
 /**
- * Scenarios from browser-client: "An expired token is renewed without losing the screen", driven
+ * Scenarios from browser-client: "An expired token is renewed without losing the screen" and "Sign-in
+ * is shared between open tabs", driven
  * through the real review screen and the real ledger call, with only `fetch` and Google faked.
  */
 
@@ -111,14 +114,16 @@ describe('An expired token is renewed without losing the screen', () => {
       .mockResolvedValueOnce(answer(201, { purchase: { id: 41 } }))
 
     render(
-      <SignInGate signIn={signIn}>
-        <CaptureReview
-          capture={capture}
-          onConfirm={edits => void recordPurchase(confirmationOf(capture, edits)).then(saved)}
-          failure={null}
-          isConfirming={false}
-        />
-      </SignInGate>,
+      <QueryClientProvider client={new QueryClient()}>
+        <SignInGate signIn={signIn}>
+          <CaptureReview
+            capture={capture}
+            onConfirm={edits => void recordPurchase(confirmationOf(capture, edits)).then(saved)}
+            failure={null}
+            isConfirming={false}
+          />
+        </SignInGate>
+      </QueryClientProvider>,
     )
 
     const description = within(screen.getAllByTestId('line')[0]).getByLabelText(/description/i)
@@ -158,14 +163,16 @@ describe('An expired token is renewed without losing the screen', () => {
     const failed = vi.fn()
 
     render(
-      <SignInGate signIn={signIn}>
-        <CaptureReview
-          capture={capture}
-          onConfirm={edits => void recordPurchase(confirmationOf(capture, edits)).catch(failed)}
-          failure={null}
-          isConfirming={false}
-        />
-      </SignInGate>,
+      <QueryClientProvider client={new QueryClient()}>
+        <SignInGate signIn={signIn}>
+          <CaptureReview
+            capture={capture}
+            onConfirm={edits => void recordPurchase(confirmationOf(capture, edits)).catch(failed)}
+            failure={null}
+            isConfirming={false}
+          />
+        </SignInGate>
+      </QueryClientProvider>,
     )
 
     await userEvent.click(screen.getByRole('button', { name: /confirm/i }))
@@ -174,5 +181,61 @@ describe('An expired token is renewed without losing the screen', () => {
     await waitFor(() => expect(failed).toHaveBeenCalled())
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getAllByTestId('line')).toHaveLength(1)
+  })
+})
+
+describe('Sign-in is shared between open tabs', () => {
+  it('a renewal in one tab answers a prompt in another', async () => {
+    const events = new EventTarget()
+    const signIn = new SignIn('client.apps.googleusercontent.com', google, Date.now, events)
+    setSignInSession(signIn)
+    act(() => google.issue(idToken('owner@example.com', Date.now() + HOUR)))
+    const saved = vi.fn()
+    fetchMock
+      .mockResolvedValueOnce(
+        answer(401, {
+          code: 'auth.unauthenticated',
+          message: 'Sign in to use the ledger.',
+          fields: {},
+        }),
+      )
+      .mockResolvedValueOnce(answer(201, { purchase: { id: 41 } }))
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SignInGate signIn={signIn}>
+          <CaptureReview
+            capture={capture}
+            onConfirm={edits => void recordPurchase(confirmationOf(capture, edits)).then(saved)}
+            failure={null}
+            isConfirming={false}
+          />
+        </SignInGate>
+      </QueryClientProvider>,
+    )
+
+    const description = within(screen.getAllByTestId('line')[0]).getByLabelText(/description/i)
+    await userEvent.clear(description)
+    await userEvent.type(description, 'Rye bread')
+    await userEvent.click(screen.getByRole('button', { name: /confirm/i }))
+    await screen.findByRole('dialog', { name: /sign in again/i })
+
+    // The other tab got a new token: it is stored there, and this tab hears of it.
+    const expiresAt = Date.now() + 2 * HOUR
+    const renewed = idToken('owner@example.com', expiresAt)
+    const newValue = JSON.stringify({ token: renewed, expiresAt, email: 'owner@example.com' })
+    localStorage.setItem(HELD_TOKEN_KEY, newValue)
+    act(() => {
+      events.dispatchEvent(new StorageEvent('storage', { key: HELD_TOKEN_KEY, newValue }))
+    })
+
+    await waitFor(() => expect(saved).toHaveBeenCalled())
+    expect(screen.queryByRole('dialog', { name: /sign in again/i })).not.toBeInTheDocument()
+    expect(within(screen.getAllByTestId('line')[0]).getByLabelText(/description/i)).toHaveValue(
+      'Rye bread',
+    )
+    const repeated = fetchMock.mock.calls[1][1] as RequestInit
+    expect(new Headers(repeated.headers).get('authorization')).toBe(`Bearer ${renewed}`)
+    expect(repeated.body).toEqual(expect.stringContaining('Rye bread'))
   })
 })

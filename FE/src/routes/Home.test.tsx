@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LedgerError } from '../api/client'
 import { useCategories, useMerchants, usePurchases, useReviewQueue } from '../api/queries'
+import { setSignInSession } from '../api/session'
 import type { ExpenseView, MerchantView, PurchaseView } from '../api/types'
+import { SignIn } from '../auth/signIn'
+import { SignInGate } from '../auth/SignInGate'
+import { FakeGoogle, idToken } from '../test/signInFakes'
+
 import { Capture } from './Capture'
 import { Home } from './Home'
 
@@ -585,5 +590,49 @@ describe('Reference data cannot be read', () => {
     expect(screen.getByText('MERCADONA S.A.')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(captureControl()).toBeInTheDocument()
+  })
+})
+
+describe('The home screen names the signed-in account', () => {
+  function renderSignedInAs(email: string) {
+    const google = new FakeGoogle()
+    const signIn = new SignIn('client.apps.googleusercontent.com', google)
+    setSignInSession(signIn)
+    google.issue(idToken(email, Date.now() + 3_600_000))
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    return render(
+      <QueryClientProvider client={client}>
+        <SignInGate signIn={signIn}>
+          <RouterProvider router={homeRouter()} />
+        </SignInGate>
+      </QueryClientProvider>,
+    )
+  }
+
+  afterEach(() => {
+    setSignInSession(null)
+    localStorage.clear()
+  })
+
+  it('the account is named on the home screen', () => {
+    renderSignedInAs('owner@example.com')
+
+    expect(screen.getByTestId('account')).toHaveTextContent(/^owner$/)
+    expect(screen.queryByText('owner@example.com')).not.toBeInTheDocument()
+  })
+
+  it('names the account as text, not as a control', () => {
+    renderSignedInAs('owner@example.com')
+
+    const name = screen.getByTestId('account')
+    expect(name.closest('a, button')).toBeNull()
+  })
+
+  it('no sign-in, no name', () => {
+    renderHome()
+
+    expect(screen.queryByTestId('account')).not.toBeInTheDocument()
   })
 })

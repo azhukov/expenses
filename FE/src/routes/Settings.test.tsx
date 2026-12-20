@@ -296,6 +296,16 @@ describe('The user can see who is signed in and sign out', () => {
     expect(within(account).getByText('owner@example.com')).toBeInTheDocument()
   })
 
+  it('the account comes first', async () => {
+    list.mockResolvedValue([piece])
+    renderSignedIn(new FakeGoogle())
+
+    const headings = (await screen.findAllByRole('heading', { level: 2 })).map(
+      heading => heading.textContent,
+    )
+    expect(headings).toEqual(['Account', 'Units', 'Ledger'])
+  })
+
   it('signing out returns to sign-in', async () => {
     const google = new FakeGoogle()
     renderSignedIn(google)

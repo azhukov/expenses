@@ -1,7 +1,14 @@
 import type { SignInSession } from '../api/session'
 
 import type { GoogleIdentity } from './googleIdentity'
-import { decodeToken, forgetToken, holdToken, readHeldToken, type HeldToken } from './heldToken'
+import {
+  decodeToken,
+  forgetToken,
+  holdToken,
+  readHeldToken,
+  watchHeldToken,
+  type HeldToken,
+} from './heldToken'
 
 /** Where the client stands with sign-in. Changes only on an event, never because time passed. */
 export type SignInStatus = 'signed-out' | 'signed-in' | 'forbidden'
@@ -44,7 +51,16 @@ export class SignIn implements SignInSession {
   private readonly google: GoogleIdentity
   private readonly now: () => number
 
-  constructor(clientId: string, google: GoogleIdentity, now: () => number = Date.now) {
+  /**
+   * @param storageEvents where another tab's changes to the held token are heard: the window, or a
+   * test's own target, so that no listener outlives the test that made it.
+   */
+  constructor(
+    clientId: string,
+    google: GoogleIdentity,
+    now: () => number = Date.now,
+    storageEvents: EventTarget = window,
+  ) {
     this.google = google
     this.now = now
     this.held = readHeldToken(now())
@@ -55,6 +71,7 @@ export class SignIn implements SignInSession {
     }
 
     google.initialize(clientId, token => this.accept(token))
+    watchHeldToken(held => this.fromOtherTab(held), now, storageEvents)
   }
 
   /** The current state, the same object until it changes, as `useSyncExternalStore` needs. */
@@ -157,14 +174,34 @@ export class SignIn implements SignInSession {
       return
     }
 
-    this.held = held
     holdToken(held)
+    this.adopt(held)
+  }
+
+  /**
+   * Another tab signed in, renewed, or signed out (polish-sign-out D4). A token it obtained is
+   * used here as if Google had issued it here, answering any renewal or prompt waiting on one, but
+   * is not written back: it is already stored. A removal signs this tab out; automatic selection
+   * was already stopped by the tab that signed out, and Google keeps that for the browser.
+   */
+  private fromOtherTab(held: HeldToken | null) {
+    if (held) {
+      this.adopt(held)
+    } else if (this.snapshot.status === 'signed-in') {
+      this.held = null
+      this.releaseAskers(null)
+      this.update({ status: 'signed-out', email: null, asking: false })
+    }
+  }
+
+  private adopt(held: HeldToken) {
+    this.held = held
     this.update({ status: 'signed-in', email: held.email, asking: false })
 
     const renewers = this.renewers
     this.renewers = []
-    renewers.forEach(waiter => waiter(token))
-    this.releaseAskers(token)
+    renewers.forEach(waiter => waiter(held.token))
+    this.releaseAskers(held.token)
   }
 
   private releaseAskers(token: string | null) {

@@ -35,20 +35,7 @@ export function Settings() {
         <h1 className={styles.title}>Settings</h1>
       </header>
 
-      <section className={styles.section} aria-labelledby={unitsId}>
-        <h2 id={unitsId} className={styles.heading}>
-          Units
-        </h2>
-        <Units />
-      </section>
-
-      <section className={styles.section} aria-labelledby={ledgerId}>
-        <h2 id={ledgerId} className={styles.heading}>
-          Ledger
-        </h2>
-        <Ledger />
-      </section>
-
+      {/* First, so the account and sign-out are not below every unit's aliases (polish-sign-out). */}
       {signIn && state ? (
         <section className={styles.section} aria-labelledby={accountId}>
           <h2 id={accountId} className={styles.heading}>
@@ -62,6 +49,20 @@ export function Settings() {
           </button>
         </section>
       ) : null}
+
+      <section className={styles.section} aria-labelledby={unitsId}>
+        <h2 id={unitsId} className={styles.heading}>
+          Units
+        </h2>
+        <Units />
+      </section>
+
+      <section className={styles.section} aria-labelledby={ledgerId}>
+        <h2 id={ledgerId} className={styles.heading}>
+          Ledger
+        </h2>
+        <Ledger />
+      </section>
     </main>
   )
 }

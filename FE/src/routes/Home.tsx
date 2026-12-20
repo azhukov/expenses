@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 
 import { LedgerError } from '../api/client'
 import { useMerchants, usePurchases, useReviewQueue } from '../api/queries'
+import { useSignIn } from '../auth/useSignIn'
 import { CaptureControl } from '../capture/CaptureControl'
 import { ExportDialog } from '../components/ExportDialog'
 import { MonthHeader } from '../components/MonthHeader'
@@ -14,6 +15,13 @@ import styles from './Home.module.css'
 
 function messageOf(error: unknown): string {
   return error instanceof LedgerError ? error.message : 'The ledger could not be reached.'
+}
+
+/** The part of an address before its `@`: enough to tell which account is in use (polish-sign-out). */
+function accountName(email: string): string {
+  const at = email.indexOf('@')
+
+  return at > 0 ? email.slice(0, at) : email
 }
 
 /**
@@ -32,6 +40,8 @@ export function Home() {
   const merchants = useMerchants()
   const reviewQueue = useReviewQueue()
   const [isExporting, setIsExporting] = useState(false)
+  const { state: signInState } = useSignIn()
+  const account = signInState?.status === 'signed-in' ? signInState.email : null
 
   const month = purchases.data ?? []
 
@@ -41,14 +51,22 @@ export function Home() {
 
       {/* Deliberately quiet: capture stays the one prominent control on this screen. */}
       <nav className={styles.tools}>
-        {/* Clearing the ledger lives in Settings, a screen away from capture (D7). */}
-        <Link to="/settings" className={styles.tool}>
-          Settings
-        </Link>
-        {/* Offered even when this month is empty: Home cannot see the months before it. */}
-        <button type="button" className={styles.tool} onClick={() => setIsExporting(true)}>
-          Export
-        </button>
+        {/* Who is signed in, as text: signing out stays in Settings (polish-sign-out). */}
+        {account ? (
+          <span className={styles.account} data-testid="account">
+            {accountName(account)}
+          </span>
+        ) : null}
+        <div className={styles.toolLinks}>
+          {/* Clearing the ledger lives in Settings, a screen away from capture (D7). */}
+          <Link to="/settings" className={styles.tool}>
+            Settings
+          </Link>
+          {/* Offered even when this month is empty: Home cannot see the months before it. */}
+          <button type="button" className={styles.tool} onClick={() => setIsExporting(true)}>
+            Export
+          </button>
+        </div>
       </nav>
 
       {/* A queue that cannot be read reports nothing here: the banner is a reminder, not a page. */}

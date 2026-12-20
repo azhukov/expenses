@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { FakeGoogle, idToken } from '../test/signInFakes'
 
@@ -202,5 +202,128 @@ describe('Refusals', () => {
 
     expect(session.state().status).toBe('signed-out')
     expect(localStorage.getItem(HELD_TOKEN_KEY)).toBeNull()
+  })
+})
+
+describe('Sign-in is shared between open tabs', () => {
+  /** Another tab of the client, as this one sees it: the stored value changes, then the event arrives. */
+  function fromOtherTab(
+    events: EventTarget,
+    held: object | null,
+    key: string | null = HELD_TOKEN_KEY,
+  ) {
+    const newValue = held === null ? null : JSON.stringify(held)
+
+    if (newValue === null) {
+      localStorage.removeItem(HELD_TOKEN_KEY)
+    } else {
+      localStorage.setItem(HELD_TOKEN_KEY, newValue)
+    }
+
+    events.dispatchEvent(new StorageEvent('storage', { key, newValue }))
+  }
+
+  function heldFor(email: string, expiresAt: number) {
+    return { token: idToken(email, expiresAt), expiresAt, email }
+  }
+
+  function tab(events: EventTarget) {
+    return new SignIn('client.apps.googleusercontent.com', google, () => now, events)
+  }
+
+  it('signing out in one tab signs out the others', () => {
+    const events = new EventTarget()
+    const session = tab(events)
+    google.issue(idToken('owner@example.com', NOW + 60 * MINUTE))
+    const disabledBefore = google.autoSelectDisabled
+
+    fromOtherTab(events, null)
+
+    expect(session.state()).toEqual({ status: 'signed-out', email: null, asking: false })
+    expect(session.token()).toBeNull()
+    expect(google.autoSelectDisabled).toBe(disabledBefore)
+  })
+
+  it('storage cleared in another tab counts as signing out', () => {
+    const events = new EventTarget()
+    const session = tab(events)
+    google.issue(idToken('owner@example.com', NOW + 60 * MINUTE))
+
+    localStorage.clear()
+    events.dispatchEvent(new StorageEvent('storage', { key: null, newValue: null }))
+
+    expect(session.state().status).toBe('signed-out')
+  })
+
+  it('signing in in one tab signs in the others', () => {
+    const events = new EventTarget()
+    const session = tab(events)
+    const held = heldFor('owner@example.com', NOW + 60 * MINUTE)
+
+    fromOtherTab(events, held)
+
+    expect(session.state()).toEqual({
+      status: 'signed-in',
+      email: 'owner@example.com',
+      asking: false,
+    })
+    expect(session.token()).toBe(held.token)
+  })
+
+  it('a renewal in one tab answers a prompt in another', async () => {
+    const events = new EventTarget()
+    const session = tab(events)
+    google.issue(idToken('owner@example.com', NOW + 5 * MINUTE))
+    // Google neither issues nor skips: the renewal waits, as one shown and not yet answered would.
+    google.prompt = () => {}
+    const renewing = session.renew()
+    const asking = session.askUser()
+    expect(session.state().asking).toBe(true)
+
+    const held = heldFor('owner@example.com', NOW + 60 * MINUTE)
+    fromOtherTab(events, held)
+
+    await expect(asking).resolves.toBe(held.token)
+    await expect(renewing).resolves.toBe(held.token)
+    expect(session.state().asking).toBe(false)
+  })
+
+  it('ignores a token from another tab that has already expired', () => {
+    const events = new EventTarget()
+    const session = tab(events)
+
+    fromOtherTab(events, heldFor('owner@example.com', NOW - MINUTE))
+
+    expect(session.state().status).toBe('signed-out')
+    expect(session.token()).toBeNull()
+  })
+
+  it('ignores changes to other keys', () => {
+    const events = new EventTarget()
+    const session = tab(events)
+    google.issue(idToken('owner@example.com', NOW + 60 * MINUTE))
+
+    events.dispatchEvent(new StorageEvent('storage', { key: 'something.else', newValue: null }))
+
+    expect(session.state().status).toBe('signed-in')
+  })
+
+  it('does not write back a token another tab wrote', () => {
+    const events = new EventTarget()
+    tab(events)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+
+    try {
+      const held = heldFor('owner@example.com', NOW + 60 * MINUTE)
+      localStorage.setItem(HELD_TOKEN_KEY, JSON.stringify(held))
+      setItem.mockClear()
+      events.dispatchEvent(
+        new StorageEvent('storage', { key: HELD_TOKEN_KEY, newValue: JSON.stringify(held) }),
+      )
+
+      expect(setItem).not.toHaveBeenCalled()
+    } finally {
+      setItem.mockRestore()
+    }
   })
 })

@@ -37,6 +37,7 @@ viewport handling changes.
 | 8 | Tapping the capture control does not zoom the page, and text stays legible without pinching. | iOS zooms on focusing a control below 16px; jsdom has no zoom. |
 | 9 | With the device set to dark mode, every screen (home, capture, review, settings, both dialogs) shows a dark page with light text, no white panel is left over, and the browser bar matches the header. Switching back to light while the app is open restyles it without a reload. | jsdom evaluates neither `prefers-color-scheme` nor custom properties; `contrast.test.ts` guards only the token values. |
 | 10 | With reduced motion turned on, a review going from "€… left" to "Adds up" changes with no fade; with it off, the verdict fades in once. | jsdom evaluates no media query and runs no animation. |
+| 11 | Signed in with a long address on the narrowest phone available, home names the account at the left of the tools row, cut short with an ellipsis; Settings and Export stay on the same row, fully visible and tappable. | Depends on real text metrics and viewport width. |
 
 ## Devices
 
@@ -51,7 +52,7 @@ Safari, so an Android pass is not evidence for check 1.
 Not yet run. Record each run as a row: date, device, OS and browser version, and the outcome of
 each numbered check.
 
-| Date | Device | OS / browser | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | Notes |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-12 | Owner's phone | Not recorded | | | | | | | | | ✓ | ✓ | `receipt-design-identity` 7.3: Home day groups and total line, Settings with Clear all, Technical details closed then opened, review "left" to "Adds up", in light, dark and reduced motion — reported fine by the owner. Checks 1–8 not re-run. |
-| | | | | | | | | | | | | | |
+| Date | Device | OS / browser | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-12 | Owner's phone | Not recorded | | | | | | | | | ✓ | ✓ | | `receipt-design-identity` 7.3: Home day groups and total line, Settings with Clear all, Technical details closed then opened, review "left" to "Adds up", in light, dark and reduced motion — reported fine by the owner. Checks 1–8 not re-run. |
+| | | | | | | | | | | | | | | |
