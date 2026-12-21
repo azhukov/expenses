@@ -7,11 +7,39 @@ export interface DateRange {
   to: string
 }
 
-/** Purchases occurring in a date range, most recent first — the order the API already returns. */
-export function listPurchases(range: DateRange): Promise<PurchaseView[]> {
-  const query = new URLSearchParams({ from: range.from, to: range.to })
+/** The largest page the ledger serves; asking for less only means more round trips. */
+const PAGE_SIZE = 200
 
-  return read<PurchaseView[]>(`/purchases?${query.toString()}`)
+/**
+ * Every purchase occurring in a date range, most recent first — the order the API already returns.
+ * The API pages its listing (50 by default), so this reads page after page until a short one: a
+ * month total summed from the first page alone silently drops the oldest purchases. A purchase
+ * recorded between two reads shifts the pages and would repeat one, so repeats are dropped by id.
+ */
+export async function listPurchases(range: DateRange): Promise<PurchaseView[]> {
+  const purchases: PurchaseView[] = []
+  const seen = new Set<number>()
+
+  for (let skip = 0; ; skip += PAGE_SIZE) {
+    const query = new URLSearchParams({
+      from: range.from,
+      to: range.to,
+      skip: String(skip),
+      take: String(PAGE_SIZE),
+    })
+    const page = await read<PurchaseView[]>(`/purchases?${query.toString()}`)
+
+    for (const purchase of page) {
+      if (!seen.has(purchase.id)) {
+        seen.add(purchase.id)
+        purchases.push(purchase)
+      }
+    }
+
+    if (page.length < PAGE_SIZE) {
+      return purchases
+    }
+  }
 }
 
 /** One purchase with its lines. */

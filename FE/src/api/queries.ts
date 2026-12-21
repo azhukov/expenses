@@ -27,7 +27,7 @@ export const queryKeys = {
 }
 
 /**
- * The month in one round trip. Home's three questions — the total, the review count and the recent
+ * The month as one list, however many pages it takes. Home's three questions — the total, the review count and the recent
  * few — are all derived from this one response rather than from an aggregation endpoint that does
  * not exist (D5).
  */
