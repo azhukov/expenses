@@ -36,6 +36,7 @@ public sealed class PurchaseReceiptTests
         ExtractionState? extraction = ExtractionState.Extracted,
         string? failureReason = null)
         => Purchase.Record(
+            userId: 1,
             s_occurred,
             amount: 59.65m,
             [Expense.Record("Groceries", amount: 59.65m)],
@@ -96,7 +97,7 @@ public sealed class PurchaseReceiptTests
     [Fact]
     public void No_state_without_a_receipt()
     {
-        var purchase = Purchase.Record(s_occurred, amount: 12.40m, [Expense.Record("Lunch", amount: 12.40m)]);
+        var purchase = Purchase.Record(userId: 1, s_occurred, amount: 12.40m, [Expense.Record("Lunch", amount: 12.40m)]);
 
         Assert.Null(purchase.Receipt);
         Assert.Null(purchase.Fiscal);
@@ -156,7 +157,7 @@ public sealed class PurchaseReceiptTests
     [Fact]
     public void Re_running_a_purchase_with_nothing_to_extract_is_refused()
     {
-        var purchase = Purchase.Record(s_occurred, amount: 12.40m, [Expense.Record("Lunch", amount: 12.40m)]);
+        var purchase = Purchase.Record(userId: 1, s_occurred, amount: 12.40m, [Expense.Record("Lunch", amount: 12.40m)]);
 
         Assert.Throws<InvalidOperationException>(() => purchase.TransitionExtraction(ExtractionState.Extracted));
     }
@@ -188,7 +189,7 @@ public sealed class PurchaseReceiptTests
     {
         // A purchase acquires what it was read from when it is created; only one that was read from
         // an image can learn, on a re-run, what that image's code said.
-        var purchase = Purchase.Record(s_occurred, amount: 12.40m, [Expense.Record("Lunch", amount: 12.40m)]);
+        var purchase = Purchase.Record(userId: 1, s_occurred, amount: 12.40m, [Expense.Record("Lunch", amount: 12.40m)]);
 
         Assert.Throws<InvalidOperationException>(() => purchase.AttachFiscalInvoice(AnInvoice()));
     }

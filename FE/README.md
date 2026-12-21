@@ -151,7 +151,7 @@ sends it as `Authorization: Bearer` (add-google-sign-in).
   [src/api/client.ts](src/api/client.ts). A 401 asks Google for a new token silently, then, if Google
   needs the user, shows "Sign in again" over the current screen without unmounting it, and repeats
   the request once with the same body. Nothing typed on a review is lost. A 403 means the account is
-  not on the API's allowlist: the sign-in screen names it.
+  not a user of the ledger: the sign-in screen names it.
 - **Capture renews early.** Opening capture with under ten minutes left starts a silent renewal,
   without waiting for it, because nothing may stand between the capture action and the camera.
 - **The receipt image is fetched**, not pointed at, because an `<img>` cannot carry the token.
@@ -171,7 +171,14 @@ sends it as `Authorization: Bearer` (add-google-sign-in).
 To use sign-in locally, add `http://localhost:5173` and `http://localhost:4173` as authorised
 JavaScript origins on the OAuth client, start the client with `GOOGLE_CLIENT_ID` set, and start the
 API with `Authentication__Mode=Google`, `Authentication__Google__ClientId` and
-`Authentication__AllowedEmails__0` (Development switches sign-in off only by default).
+`Authentication__BootstrapAdmin` set to your address before the first run against a fresh database
+(Development switches sign-in off only by default). Who else may sign in is decided by an
+administrator, in the API's `users` table.
+
+**The MCP key panel** (Settings → MCP key, add-users) generates the key an assistant uses over MCP.
+It is shown once and held only in the panel's own state, never in React Query's cache or browser
+storage, so leaving the screen or signing out discards it. Regenerating asks first, because the
+previous key stops working at once.
 
 ## Layout
 

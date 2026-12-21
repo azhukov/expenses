@@ -27,6 +27,11 @@ public sealed class PostgresFixture : IAsyncLifetime
         .WithDatabase("postgres")
         .WithUsername("expenses")
         .WithPassword("expenses")
+
+        // Many classes provision a database of their own, each with its own connection pool, and
+        // pools outlive the tests that opened them. The default 100 is a production sizing, not a
+        // test one; the suite crossed it once tests for more than one user arrived (add-users).
+        .WithCommand("-c", "max_connections=400")
         .Build();
 
     /// <summary>Points at the provisioned database, not at the maintenance one.</summary>

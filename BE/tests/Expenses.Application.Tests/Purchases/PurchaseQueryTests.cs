@@ -15,12 +15,13 @@ public sealed class PurchaseQueryTests
     private readonly InMemoryLedger _ledger = new();
 
     private PurchaseService Subject
-        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger);
 
     [Fact]
     public async Task Retrieve_a_purchase()
     {
         var stored = _ledger.Given(Purchase.Record(
+            userId: 1,
             new DateTime(2026, 8, 19, 14, 3, 0, DateTimeKind.Unspecified),
             12.40m,
             [Expense.Record("Lunch", 12.40m)]));
@@ -117,6 +118,7 @@ public sealed class PurchaseQueryTests
 
     private Purchase GivenRead(DateTime occurredAt, decimal amount, Purchase.ExtractionState state)
         => _ledger.Given(Purchase.Record(
+            userId: 1,
             occurredAt,
             amount,
             [Expense.Record("Line", amount)],
@@ -124,5 +126,5 @@ public sealed class PurchaseQueryTests
             extraction: state));
 
     private void GivenPurchaseOn(DateTime occurredAt, decimal amount)
-        => _ledger.Given(Purchase.Record(occurredAt, amount, [Expense.Record("Line", amount)]));
+        => _ledger.Given(Purchase.Record(userId: 1, occurredAt, amount, [Expense.Record("Line", amount)]));
 }

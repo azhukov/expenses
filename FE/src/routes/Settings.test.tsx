@@ -23,6 +23,7 @@ vi.mock('../api/reads', async importOriginal => ({
   ...(await importOriginal<typeof import('../api/reads')>()),
   listUnits: vi.fn(),
   countPurchases: vi.fn(),
+  readMyAccount: vi.fn(),
 }))
 vi.mock('../api/writes', async importOriginal => ({
   ...(await importOriginal<typeof import('../api/writes')>()),
@@ -31,7 +32,7 @@ vi.mock('../api/writes', async importOriginal => ({
   clearLedger: vi.fn(),
 }))
 
-const { listUnits, countPurchases } = await import('../api/reads')
+const { listUnits, countPurchases, readMyAccount } = await import('../api/reads')
 const { addUnitAlias, removeUnitAlias, clearLedger } = await import('../api/writes')
 
 const list = vi.mocked(listUnits)
@@ -72,6 +73,21 @@ async function sectionOf(name: string) {
 beforeEach(() => {
   list.mockResolvedValue([piece, pack])
   vi.mocked(countPurchases).mockResolvedValue(12)
+  vi.mocked(readMyAccount).mockResolvedValue({
+    email: 'owner@example.com',
+    isAdmin: true,
+    hasMcpKey: false,
+  })
+})
+
+describe('The settings screen offers an MCP key panel', () => {
+  it('shows the MCP key section, stating whether a key exists', async () => {
+    renderSettings()
+
+    const section = await sectionOf('MCP key')
+    expect(await within(section).findByText(/no mcp key yet/i)).toBeInTheDocument()
+    expect(within(section).getByRole('button', { name: /generate a key/i })).toBeInTheDocument()
+  })
 })
 
 function clearAllControl() {
@@ -303,7 +319,8 @@ describe('The user can see who is signed in and sign out', () => {
     const headings = (await screen.findAllByRole('heading', { level: 2 })).map(
       heading => heading.textContent,
     )
-    expect(headings).toEqual(['Account', 'Units', 'Ledger'])
+    // The MCP key sits right after the account it belongs to (add-users); the account stays first.
+    expect(headings).toEqual(['Account', 'MCP key', 'Units', 'Ledger'])
   })
 
   it('signing out returns to sign-in', async () => {

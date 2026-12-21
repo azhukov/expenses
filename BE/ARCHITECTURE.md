@@ -37,6 +37,7 @@ so a `ProjectReference` or `PackageReference` that breaks a ring fails the build
      │                                                                  │
      │  USE CASES            Purchases · Merchants · Receipts           │
      │                       ReferenceData (Categories, Units)          │
+     │                       Users (accounts, MCP keys)                 │
      │  POLICY               ExtractionCascade · ArithmeticValidation   │
      │  ERRORS               ApplicationError · DomainErrorTranslation  │
      │                                                                  │
@@ -45,6 +46,7 @@ so a `ProjectReference` or `PackageReference` that breaks a ring fails the build
      │   IUnitRepository       IUnitOfWork           IClock             │
      │   IReceiptImageStore    ITemporaryReceiptStore                   │
      │   IReceiptExtractor     IExtractionCandidateStore                │
+     │   IUserRepository       ICurrentUser  ← whom a request acts as   │
      └───────────────────────────────┬──────────────────────────────────┘
                                      │  implemented by ▼ (inverted)
    ═════════════════════════════   INFRASTRUCTURE   ════════════════════════
@@ -72,7 +74,7 @@ so a `ProjectReference` or `PackageReference` that breaks a ring fails the build
    ══════════════════════════════   DOMAIN   ══════════════════════════════
      ┌──────────────────────────────────────────────────────────────────┐
      │  Expenses.Domain    ── zero dependencies, not even NuGet         │
-     │  Purchase · Expense · Merchant · Category · Unit                 │
+     │  Purchase · Expense · Merchant · Category · Unit · User          │
      │  Receipt (a value on Purchase) · Extraction/ExtractionCandidate  │
      │  Entities only (D22): no validators, no exceptions, no records   │
      └──────────────────────────────────────────────────────────────────┘

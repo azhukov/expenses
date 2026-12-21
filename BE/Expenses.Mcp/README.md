@@ -25,6 +25,19 @@ integration tests — a tool exercised in only one of the three would be a tool 
 exercised. Under stdio nothing but protocol traffic may reach stdout, so the host logs to stderr.
 Neither host applies migrations; that is the API's job (D15).
 
+## Whom the tools act as
+
+Every tool call acts as the user whose **MCP key** it carries, and sees only that user's purchases
+(add-users D9). A user generates their key in the browser client, under Settings → MCP key.
+
+| Transport | Where the key comes from | Without a valid key |
+| --- | --- | --- |
+| stdio | `EXPENSES_MCP_KEY`, read at startup and checked again on every tool call | the host refuses to start; a key regenerated meanwhile fails the next call with `auth.mcp_key_invalid` |
+| HTTP | `Authorization: Bearer exk_…` on every request | `401 auth.unauthenticated`, before any tool runs |
+
+No tool manages users or reveals a key: those are HTTP-only. The key never appears in a log or an
+error.
+
 Client configuration for stdio, and the HTTP alternative, are in
 [BE/README.md § Connecting an MCP client](../README.md#connecting-an-mcp-client).
 

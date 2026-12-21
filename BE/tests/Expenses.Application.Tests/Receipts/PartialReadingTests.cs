@@ -60,6 +60,7 @@ public sealed class PartialReadingTests
     public async Task Confirming_unedited_a_line_without_an_amount_is_refused()
     {
         var purchase = _ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred,
             2.50m,
             [Expense.Record("Groceries", 2.50m)],
@@ -81,7 +82,7 @@ public sealed class PartialReadingTests
         => FakeStep.Producing("vision", ExtractionStepResult.From(0, "vision", "1.0", candidates)).ReadingImage();
 
     private ReceiptService Subject(params IExtractionStep[] steps)
-        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade(steps), _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade(steps), _ledger, _ledger);
 
     private static byte[] Jpeg(byte seed) => [0xFF, 0xD8, 0xFF, seed, 0x01, 0x02];
 }

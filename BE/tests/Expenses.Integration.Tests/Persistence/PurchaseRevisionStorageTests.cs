@@ -37,6 +37,7 @@ public sealed class PurchaseRevisionStorageTests(PostgresFixture postgres)
         await using var ledger = await Ledger.Start(postgres, "revise_persist");
         var merchant = await ledger.GivenMerchant(Merchant.Create("AROMA", "02440261"));
         var purchase = await ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred,
             12.40m,
             [Expense.Record("Lunch", 12.40m, quantity: 1m, unitId: 1)],
@@ -70,12 +71,12 @@ public sealed class PurchaseRevisionStorageTests(PostgresFixture postgres)
     public async Task The_unique_index_refuses_a_revision_onto_another_purchase()
     {
         await using var ledger = await Ledger.Start(postgres, "revise_index");
-        await ledger.Given(Purchase.Record(s_occurred, 12.40m, [Expense.Record("A", 12.40m)]));
-        var other = await ledger.Given(Purchase.Record(s_occurred.AddHours(1), 12.40m, [Expense.Record("B", 12.40m)]));
+        await ledger.Given(Purchase.Record(userId: 1, s_occurred, 12.40m, [Expense.Record("A", 12.40m)]));
+        var other = await ledger.Given(Purchase.Record(userId: 1, s_occurred.AddHours(1), 12.40m, [Expense.Record("B", 12.40m)]));
 
         using (var scope = ledger.Services.CreateScope())
         {
-            var loaded = await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().FindById(other.Id);
+            var loaded = await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().FindById(TestUsers.First, other.Id);
             loaded!.Revise(s_occurred, 12.40m, [Expense.Record("B", 12.40m)]);
 
             await Assert.ThrowsAsync<DuplicatePurchaseException>(
@@ -90,8 +91,8 @@ public sealed class PurchaseRevisionStorageTests(PostgresFixture postgres)
     public async Task A_revision_that_collides_names_the_other_purchase()
     {
         await using var ledger = await Ledger.Start(postgres, "revise_conflict");
-        var first = await ledger.Given(Purchase.Record(s_occurred, 12.40m, [Expense.Record("A", 12.40m)]));
-        var second = await ledger.Given(Purchase.Record(s_occurred.AddHours(1), 12.40m, [Expense.Record("B", 12.40m)]));
+        var first = await ledger.Given(Purchase.Record(userId: 1, s_occurred, 12.40m, [Expense.Record("A", 12.40m)]));
+        var second = await ledger.Given(Purchase.Record(userId: 1, s_occurred.AddHours(1), 12.40m, [Expense.Record("B", 12.40m)]));
 
         using var scope = ledger.Services.CreateScope();
         var error = await Assert.ThrowsAsync<ExpensesException>(() => scope.ServiceProvider.GetRequiredService<PurchaseService>()
@@ -105,7 +106,7 @@ public sealed class PurchaseRevisionStorageTests(PostgresFixture postgres)
     public async Task Keeping_its_own_occurrence_and_amount_is_not_a_collision()
     {
         await using var ledger = await Ledger.Start(postgres, "revise_self");
-        var purchase = await ledger.Given(Purchase.Record(s_occurred, 12.40m, [Expense.Record("A", 12.40m)]));
+        var purchase = await ledger.Given(Purchase.Record(userId: 1, s_occurred, 12.40m, [Expense.Record("A", 12.40m)]));
 
         using var scope = ledger.Services.CreateScope();
         var revised = await scope.ServiceProvider.GetRequiredService<PurchaseService>().Update(
@@ -123,12 +124,13 @@ public sealed class PurchaseRevisionStorageTests(PostgresFixture postgres)
         await using var ledger = await Ledger.Start(postgres, "delete_one");
         var merchant = await ledger.GivenMerchant(Merchant.Create("AROMA", "02440261"));
         var deleted = await ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred,
             3.00m,
             [Expense.Record("A", 1.00m), Expense.Record("B", 2.00m)],
             merchant.Id,
             "AROMA"));
-        var kept = await ledger.Given(Purchase.Record(s_occurred.AddDays(1), 4.00m, [Expense.Record("C", 4.00m)]));
+        var kept = await ledger.Given(Purchase.Record(userId: 1, s_occurred.AddDays(1), 4.00m, [Expense.Record("C", 4.00m)]));
         long categories = await ledger.Rows("categories");
         long units = await ledger.Rows("units");
 
@@ -153,6 +155,7 @@ public sealed class PurchaseRevisionStorageTests(PostgresFixture postgres)
         var invoice = FiscalInvoice.Create();
         invoice.SupplyIdentifiers(Ikof, jikr: null);
         var deleted = await ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred,
             23.40m,
             [Expense.Record("Lunch", 23.40m)],
@@ -165,7 +168,7 @@ public sealed class PurchaseRevisionStorageTests(PostgresFixture postgres)
         }
 
         using var after = ledger.Services.CreateScope();
-        Assert.Null(await after.ServiceProvider.GetRequiredService<IPurchaseRepository>().FindLatestByInvoiceCode(Ikof));
+        Assert.Null(await after.ServiceProvider.GetRequiredService<IPurchaseRepository>().FindLatestByInvoiceCode(TestUsers.First, Ikof));
         var again = await after.ServiceProvider.GetRequiredService<PurchaseService>()
             .Record(s_occurred, 23.40m, [new ExpenseCommand("Lunch", 23.40m, Quantity: 1m, UnitCode: "PCS")]);
         Assert.False(again.AlreadyRecorded);
@@ -178,12 +181,12 @@ public sealed class PurchaseRevisionStorageTests(PostgresFixture postgres)
         var lastYear = await ledger.Given(Read(s_occurred.AddYears(-1), 1.00m, ExtractionState.NeedsReview, "aa/1"));
         var recent = await ledger.Given(Read(s_occurred, 2.00m, ExtractionState.NeedsReview, "aa/2"));
         await ledger.Given(Read(s_occurred.AddDays(1), 3.00m, ExtractionState.Extracted, "aa/3"));
-        await ledger.Given(Purchase.Record(s_occurred.AddDays(2), 4.00m, [Expense.Record("D", 4.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, s_occurred.AddDays(2), 4.00m, [Expense.Record("D", 4.00m)]));
 
         using var scope = ledger.Services.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<IPurchaseRepository>();
-        var unbounded = await repository.List(new PurchaseListQuery(null, null, 0, 50, ExtractionState.NeedsReview));
-        var bounded = await repository.List(new PurchaseListQuery(
+        var unbounded = await repository.List(TestUsers.First, new PurchaseListQuery(null, null, 0, 50, ExtractionState.NeedsReview));
+        var bounded = await repository.List(TestUsers.First, new PurchaseListQuery(
             DateOnly.FromDateTime(s_occurred).AddDays(-1),
             null,
             0,
@@ -212,6 +215,7 @@ public sealed class PurchaseRevisionStorageTests(PostgresFixture postgres)
 
     private static Purchase Read(DateTime occurredAt, decimal amount, ExtractionState state, string storageKey)
         => Purchase.Record(
+            userId: 1,
             occurredAt,
             amount,
             [Expense.Record("Line", amount)],
@@ -234,6 +238,7 @@ public sealed class PurchaseRevisionStorageTests(PostgresFixture postgres)
                         [$"ConnectionStrings:{ExpensesInfrastructure.ConnectionName}"] = connectionString,
                     })
                     .Build())
+                .AddSingleton<ICurrentUser>(new FixedCurrentUser(TestUsers.First))
                 .BuildServiceProvider();
 
             await services.PrepareExpensesDatabase(applyMigrations: true);

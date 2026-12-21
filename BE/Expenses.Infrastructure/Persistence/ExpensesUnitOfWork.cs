@@ -12,7 +12,8 @@ namespace Expenses.Infrastructure.Persistence;
 /// </summary>
 internal sealed class ExpensesUnitOfWork(ExpensesDbContext context) : IUnitOfWork
 {
-    private const string DuplicatePurchaseIndex = "ix_purchases_occurred_at_amount";
+    /// <summary>Per owner since add-users (D7); the name must follow the index, or the race surfaces raw.</summary>
+    private const string DuplicatePurchaseIndex = "ix_purchases_user_id_occurred_at_amount";
 
     public async Task SaveChanges(CancellationToken cancellationToken = default)
     {
@@ -46,6 +47,18 @@ internal sealed class ExpensesUnitOfWork(ExpensesDbContext context) : IUnitOfWor
                 losing?.Amount ?? default,
                 exception);
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<T> InTransaction<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
+        // Disposing without a commit rolls back, so a refusal thrown by the work leaves nothing behind.
+        T result = await work(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return result;
     }
 
     /// <summary>

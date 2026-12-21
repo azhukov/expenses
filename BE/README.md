@@ -60,32 +60,56 @@ pins both halves).
 
 ### Sign-in
 
-Every request needs a Google ID token for an allowed address, sent as `Authorization: Bearer`,
-except the two health probes and CORS preflights (add-google-sign-in). The API checks the token
-against Google's published keys, its issuer (`accounts.google.com`, with or without `https://`), its
-audience, its expiry (five minutes' clock skew) and `email_verified`, then the address against the
-allowlist, ignoring case.
+Every request needs a Google ID token for the address of a user, sent as `Authorization: Bearer`,
+except the two health probes and CORS preflights (add-google-sign-in, add-users). The API checks the
+token against Google's published keys, its issuer (`accounts.google.com`, with or without
+`https://`), its audience, its expiry (five minutes' clock skew) and `email_verified`, then looks the
+address up in the `users` table, ignoring case. Nothing is cached between requests: a user an
+administrator adds or deletes is admitted or refused from the next request.
 
 | Key | Default | Effect |
 | --- | --- | --- |
 | `Authentication:Mode` | `Google` (Development: `Off`) | `Off` accepts every request without a token. Honoured only in Development: any other environment refuses to start with it. Absent means `Google`. |
 | `Authentication:Google:ClientId` | *(none)* | The OAuth client ID a token's audience must name. Required unless `Off`. In the environment: `Authentication__Google__ClientId`. |
-| `Authentication:AllowedEmails` | *(none)* | The addresses allowed in. Required unless `Off`. An entry that is not an email address stops the host, naming it. In the environment: `Authentication__AllowedEmails__0`, `__1`, … |
+| `Authentication:BootstrapAdmin` | *(none)* (Development: `developer@example.com`) | The address that claims the first administrator of a ledger that has none yet. Required until then; ignored afterwards. A value that is not an email address stops the host, naming it. In the environment: `Authentication__BootstrapAdmin`. |
+| `Authentication:AllowedEmails` | — | **Retired** by add-users. Ignored, with a startup warning naming it, so a stale deployment variable is noticed. |
 
-A host that requires sign-in and is missing either setting refuses to start rather than answering
-anyone. Refusals use the usual error shape:
+A host that requires sign-in and has no client ID refuses to start rather than answering anyone,
+and so does any host whose ledger has no administrator yet and no `BootstrapAdmin`. Refusals use
+the usual error shape:
 
 | Status | Code | Meaning |
 | --- | --- | --- |
 | 401 | `auth.unauthenticated` | No token, or one this API does not accept. The client renews it and retries once. Why it was rejected goes to the log, not to the caller. |
-| 403 | `auth.forbidden` | A valid token for an address not on the list. The log records the address and Google subject, so it can be added if it belongs. |
+| 403 | `auth.forbidden` | A valid token for an address that is no user. The log records the address and Google subject, so an administrator can add it if it belongs. |
+| 403 | `auth.not_administrator` | A user asking for something only an administrator may do. |
 
 Local `dotnet run`, `docker compose`, the LAN phone setup and e2e all run as Development, so
-`Off` applies and nothing changes for them. The integration tests sign their own Google-shaped
+`Off` applies, and every request acts as the first administrator (`developer@example.com` on a fresh
+database). To sign in with your own Google account locally, set `Authentication__BootstrapAdmin` to
+your address **before the first run against a fresh database**; a database already claimed by the
+stand-in can be fixed with `UPDATE users SET email = '<you>' WHERE email = 'developer@example.com'`. The integration tests sign their own Google-shaped
 tokens with a key generated per run (`Harness/GoogleTokens.cs`), so they never reach Google.
 
-**The MCP host has no sign-in.** It reads and writes the same ledger, so a deployed MCP host
-leaves the ledger open even though the API is closed. Securing it is a separate change.
+### Users and ownership
+
+Every purchase belongs to one user, and every purchase read, write, search, count, export and clear
+sees only the caller's own (add-users). Another user's purchase answers exactly as a missing one:
+404, never 403. Categories, units, unit aliases and merchants are shared by everyone. The migration
+that introduced users gave every existing purchase to the first administrator.
+
+| Endpoint | Who | Effect |
+| --- | --- | --- |
+| `GET /me` | any user | Own address, whether an administrator, whether an MCP key is held. Never the key. |
+| `POST /me/mcp-key` | any user | A new MCP key, replacing the old one at once. Answered with `Cache-Control: no-store`: the only time the key is ever shown. |
+| `GET /users` | administrator | Every user. |
+| `POST /users` `{ email }` | administrator | Admits an address. `409 user.exists`, `400 user.email_invalid`. |
+| `PUT /users/{id}/admin` `{ isAdmin }` | administrator | Grants or revokes administrator. `409 user.last_administrator` for the last one. |
+| `DELETE /users/{id}` | administrator | `409 user.owns_purchases` (with `purchaseCount`) while they own purchases; `409 user.last_administrator`. |
+
+**MCP keys** are `exk_` followed by 43 URL-safe characters (256 random bits). Only their SHA-256 is
+stored, in `users.mcp_key_hash`. Every MCP call looks the key up again, so a regenerated key stops
+working on the next call.
 
 ## Database provisioning
 
@@ -242,7 +266,7 @@ the container, so a database blink does not take the host with it.
 | `RAILWAY_RUN_UID` | `0` |
 | `RAILWAY_DOCKERFILE_PATH` | `/BE/Expenses.Api/Dockerfile` — the Dockerfile is below the root directory, so it is not auto-detected |
 | `Authentication__Google__ClientId` | the OAuth client ID (see "Google sign-in" below) |
-| `Authentication__AllowedEmails__0` | the one Google address allowed to use the ledger — a variable, never committed |
+| `Authentication__BootstrapAdmin` | the Google address that becomes the first administrator — a variable, never committed. Ignored once the ledger is claimed |
 
 - **The connection string is in Npgsql's key/value form, not `DATABASE_URL`.** Railway's
   `DATABASE_URL` is a `postgres://` URI, which Npgsql does not accept. It also names the `railway`
@@ -277,9 +301,10 @@ either with `railway connect Postgres` and pasting the statement, or with `psql`
 public TCP proxy URL. It runs once for the life of the service. A migration cannot do this, and
 the runtime host is not given `CREATEDB` rights.
 
-**The API requires sign-in on Railway** (see "Sign-in"). Without `Authentication__Google__ClientId`
-and `Authentication__AllowedEmails__0`, a deploy fails to start, and Railway keeps the previous
-deployment running. CORS still decides only which web pages can read responses in a browser.
+**The API requires sign-in on Railway** (see "Sign-in"). Without `Authentication__Google__ClientId`,
+or without `Authentication__BootstrapAdmin` while the ledger is unclaimed, a deploy fails to start,
+and Railway keeps the previous deployment running. A deployment that still carries
+`Authentication__AllowedEmails__0` logs a warning: remove it. CORS still decides only which web pages can read responses in a browser.
 
 Seeding is split by mutability (D15): `Units` are `HasData` rows because nobody edits them,
 categories are upserted by `Code` so a user's rename and a user's own categories survive a re-run.
@@ -407,12 +432,18 @@ what it returns — is [Expenses.Mcp/README.md](Expenses.Mcp/README.md).
       "command": "dotnet",
       "args": ["run", "--project", "C:/Projects/expenses/BE/Expenses.Mcp"],
       "env": {
-        "ConnectionStrings__Expenses": "Host=localhost;Port=5432;Database=expenses;Username=expenses;Password=expenses"
+        "ConnectionStrings__Expenses": "Host=localhost;Port=5432;Database=expenses;Username=expenses;Password=expenses",
+        "EXPENSES_MCP_KEY": "exk_…"
       }
     }
   }
 }
 ```
+
+**The host acts as the user whose key it is given (add-users).** Generate the key in the browser
+client: Settings → MCP key. Over stdio, `EXPENSES_MCP_KEY` is required: without it, or with a key
+that belongs to nobody, the host refuses to start, and the message names the setting, never the
+key. A key regenerated while the host runs is refused from its next tool call.
 
 Publish it (`dotnet publish -c Release`) and point `command` at the executable to avoid paying for a
 build on every start. Nothing but protocol traffic may go to stdout, so the host logs to stderr.
@@ -420,7 +451,8 @@ build on every start. Nothing but protocol traffic may go to stdout, so the host
 For a hosted deployment, set `EXPENSES_MCP_TRANSPORT=http` and the same host serves the MCP endpoint
 over HTTP instead. That is what the `mcp` compose service does — a container cannot hand its stdin
 to an MCP client — so a client that speaks HTTP can point at <http://localhost:5083> with no local
-build at all.
+build at all. Over HTTP every request must carry the key as `Authorization: Bearer exk_…`; a
+missing or unknown key is answered `401 auth.unauthenticated` before any tool runs.
 
 Receipt images are **not** uploadable over MCP — that is HTTP-only, and no tool accepts image bytes.
 The extraction tools reference images that are already stored.

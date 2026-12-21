@@ -37,6 +37,13 @@ public sealed class Purchase
 
     public long Id { get; private set; }
 
+    /// <summary>
+    /// The user the purchase belongs to, and with it its lines, receipt and fiscal invoice
+    /// (add-users D3). Set when the purchase is recorded and never changed: a revision is the owner
+    /// correcting their own purchase, not handing it over.
+    /// </summary>
+    public int UserId { get; private set; }
+
     /// <summary>Wall-clock, <see cref="DateTimeKind.Unspecified"/>, never converted (D5).</summary>
     public DateTime OccurredAt { get; private set; }
 
@@ -100,6 +107,7 @@ public sealed class Purchase
     /// arrives exactly when one of them does (D35).
     /// </summary>
     public static Purchase Record(
+        int userId,
         DateTime occurredAt,
         decimal amount,
         IEnumerable<Expense> expenses,
@@ -110,6 +118,7 @@ public sealed class Purchase
         ExtractionState? extraction = null,
         string? extractionFailureReason = null)
         => Create(
+            userId,
             NormaliseOccurrence(occurredAt),
             amount,
             expenses,
@@ -121,6 +130,7 @@ public sealed class Purchase
             extractionFailureReason);
 
     public static Purchase Record(
+        int userId,
         DateOnly occurredOn,
         decimal amount,
         IEnumerable<Expense> expenses,
@@ -131,6 +141,7 @@ public sealed class Purchase
         ExtractionState? extraction = null,
         string? extractionFailureReason = null)
         => Create(
+            userId,
             occurredOn.ToDateTime(TimeOnly.MinValue),
             amount,
             expenses,
@@ -271,6 +282,7 @@ public sealed class Purchase
     }
 
     private static Purchase Create(
+        int userId,
         DateTime occurredAt,
         decimal amount,
         IEnumerable<Expense> expenses,
@@ -281,6 +293,11 @@ public sealed class Purchase
         ExtractionState? extraction,
         string? extractionFailureReason)
     {
+        if (userId <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(userId), userId, "A purchase requires the user it belongs to.");
+        }
+
         decimal purchaseAmount = ValidateAmount(amount, nameof(amount));
         var lines = Validated(purchaseAmount, expenses);
 
@@ -296,6 +313,7 @@ public sealed class Purchase
 
         var purchase = new Purchase
         {
+            UserId = userId,
             OccurredAt = occurredAt,
             Amount = purchaseAmount,
             MerchantId = merchantId,

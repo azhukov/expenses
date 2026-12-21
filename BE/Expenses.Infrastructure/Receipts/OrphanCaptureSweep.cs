@@ -37,9 +37,10 @@ internal sealed class OrphanCaptureSweep(
             var cutoff = DateTimeOffset.UtcNow - options.MaxAge;
             var stale = await tempStore.ListOlderThan(cutoff, cancellationToken);
 
-            foreach (var key in stale)
+            // Every owner's, and captures staged before owners existed (add-users D10).
+            foreach (var capture in stale)
             {
-                await tempStore.Delete(key, cancellationToken);
+                await tempStore.Delete(capture.OwnerId, capture.Key, cancellationToken);
             }
 
             if (stale.Count > 0)

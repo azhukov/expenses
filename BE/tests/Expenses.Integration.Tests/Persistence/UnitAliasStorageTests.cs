@@ -94,6 +94,7 @@ public sealed class UnitAliasStorageTests(PostgresFixture postgres)
                     [$"ConnectionStrings:{ExpensesInfrastructure.ConnectionName}"] = connectionString,
                 })
                 .Build())
+            .AddSingleton<ICurrentUser>(new FixedCurrentUser(TestUsers.First))
             .BuildServiceProvider();
 
         await Restart(services);

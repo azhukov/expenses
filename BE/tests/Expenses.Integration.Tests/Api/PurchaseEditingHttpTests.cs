@@ -201,6 +201,7 @@ public sealed class PurchaseEditingHttpTests(PostgresFixture postgres)
     private static async Task<long> GivenRead(ExpensesApi api, DateTime occurredAt, decimal amount, Purchase.ExtractionState state)
     {
         var purchase = Purchase.Record(
+            userId: 1,
             occurredAt,
             amount,
             [Expense.Record("Line", amount)],

@@ -5,6 +5,7 @@ import type {
   FiscalSource,
   MerchantView,
   PurchaseView,
+  McpKeyView,
   UnitView,
 } from './types'
 
@@ -209,4 +210,12 @@ export async function clearLedger(expectedCount: number): Promise<number> {
   const { deleted } = (await response.json()) as { deleted: number }
 
   return deleted
+}
+
+/**
+ * A new MCP key for the signed-in user, replacing the previous one at once. The answer is the only
+ * time the ledger reveals it (add-users D9).
+ */
+export function regenerateMcpKey(): Promise<McpKeyView> {
+  return send<McpKeyView>('/me/mcp-key', {})
 }

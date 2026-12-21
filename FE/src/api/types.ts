@@ -269,3 +269,15 @@ export interface UnitView {
   /** The spellings a receipt may print for this unit, normalised: lower case, trimmed. */
   aliases: string[]
 }
+
+/** The signed-in user's own account: whether they hold an MCP key, never the key (add-users). */
+export interface AccountView {
+  email: string
+  isAdmin: boolean
+  hasMcpKey: boolean
+}
+
+/** A key just generated: the one time the ledger reveals it (add-users D9). */
+export interface McpKeyView {
+  key: string
+}

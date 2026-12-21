@@ -237,6 +237,10 @@ namespace Expenses.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("occurred_at");
 
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("user_id");
+
                     b.HasKey("Id");
 
                     b.HasIndex("MerchantId")
@@ -248,9 +252,9 @@ namespace Expenses.Infrastructure.Persistence.Migrations
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("MerchantRaw"), "gin");
                     NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("MerchantRaw"), new[] { "gin_trgm_ops" });
 
-                    b.HasIndex("OccurredAt", "Amount")
+                    b.HasIndex("UserId", "OccurredAt", "Amount")
                         .IsUnique()
-                        .HasDatabaseName("ix_purchases_occurred_at_amount");
+                        .HasDatabaseName("ix_purchases_user_id_occurred_at_amount");
 
                     b.ToTable("purchases", null, t =>
                         {
@@ -405,6 +409,45 @@ namespace Expenses.Infrastructure.Persistence.Migrations
                     b.ToTable("unit_aliases", (string)null);
                 });
 
+            modelBuilder.Entity("Expenses.Domain.Entities.User", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("email");
+
+                    b.Property<bool>("IsAdmin")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_admin");
+
+                    b.Property<string>("McpKeyHash")
+                        .HasColumnType("text")
+                        .HasColumnName("mcp_key_hash");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Email")
+                        .IsUnique()
+                        .HasDatabaseName("ix_users_email");
+
+                    b.HasIndex("McpKeyHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_users_mcp_key_hash")
+                        .HasFilter("mcp_key_hash IS NOT NULL");
+
+                    b.ToTable("users", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_users_email_lower_case", "email = lower(email)");
+                        });
+                });
+
             modelBuilder.Entity("Expenses.Domain.Entities.Category", b =>
                 {
                     b.HasOne("Expenses.Domain.Entities.Category", "Parent")
@@ -455,6 +498,13 @@ namespace Expenses.Infrastructure.Persistence.Migrations
                         .HasForeignKey("MerchantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_purchases_merchants_merchant_id");
+
+                    b.HasOne("Expenses.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_purchases_users_user_id");
 
                     b.OwnsOne("Expenses.Domain.Entities.FiscalInvoice", "Fiscal", b1 =>
                         {

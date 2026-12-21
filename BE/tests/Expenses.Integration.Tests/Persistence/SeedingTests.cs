@@ -169,6 +169,7 @@ public sealed class SeedingTests(PostgresFixture postgres)
                     [$"ConnectionStrings:{ExpensesInfrastructure.ConnectionName}"] = connectionString,
                 })
                 .Build())
+            .AddSingleton<ICurrentUser>(new FixedCurrentUser(TestUsers.First))
             .BuildServiceProvider();
 
         await Migrate(services);

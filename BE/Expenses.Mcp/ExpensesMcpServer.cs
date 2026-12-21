@@ -1,4 +1,5 @@
 using Expenses.Application.Errors;
+using Expenses.Application.Interfaces;
 using Expenses.Mcp.Tools;
 
 namespace Expenses.Mcp;
@@ -12,6 +13,8 @@ public static class ExpensesMcpServer
 {
     public static IMcpServerBuilder AddExpensesMcpServer(this IServiceCollection services)
         => services
+            .AddScoped<McpCurrentUser>()
+            .AddScoped<ICurrentUser>(provider => provider.GetRequiredService<McpCurrentUser>())
             .AddMcpServer(options =>
             {
                 options.ServerInfo = new ModelContextProtocol.Protocol.Implementation
@@ -40,11 +43,15 @@ public static class ExpensesMcpServer
             .WithTools<ExtractionTools>()
 
             // One place translates a use-case failure into a tool error, so no tool handler
-            // carries error wording of its own and both adapters report the same failure (D1).
+            // carries error wording of its own and both adapters report the same failure (D1). The
+            // same filter establishes whom the call acts as, so a key refused there is reported as
+            // a tool error like any other failure (add-users D9).
             .WithRequestFilters(filters => filters.AddCallToolFilter(next => async (request, cancellationToken) =>
             {
                 try
                 {
+                    await McpSignIn.EstablishCaller(request.Services!, request.User, cancellationToken);
+
                     return await next(request, cancellationToken);
                 }
                 catch (ExpensesException failure)

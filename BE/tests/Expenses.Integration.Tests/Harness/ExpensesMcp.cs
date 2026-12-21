@@ -1,4 +1,5 @@
 using System.IO.Pipelines;
+using Expenses.Application.Interfaces;
 using Expenses.Infrastructure;
 using Expenses.Mcp;
 using Microsoft.Extensions.Configuration;
@@ -30,6 +31,9 @@ public sealed class ExpensesMcp : IAsyncDisposable
 
             // The suite drives extraction itself, so a drain would race it for the same images.
             ["Extraction:DrainInBackground"] = "false",
+
+            // Tool calls act as the key's user (add-users D9): the first user, as before users.
+            [Expenses.Mcp.McpSignIn.KeySetting] = TestUsers.FirstMcpKey,
         };
 
         foreach (var (key, value) in settings)
@@ -55,6 +59,8 @@ public sealed class ExpensesMcp : IAsyncDisposable
         string connectionString,
         params (string Key, string Value)[] settings)
     {
+        await TestUsers.GiveFirstUserTheTestKey(connectionString);
+
         var server = new ExpensesMcp(connectionString, settings);
         await server._host.StartAsync();
 
@@ -65,9 +71,22 @@ public sealed class ExpensesMcp : IAsyncDisposable
         return server;
     }
 
-    /// <summary>Resolves a use case, for arranging state the tools then read.</summary>
+    /// <summary>
+    /// Resolves a use case, for arranging state the tools then read. Outside a tool call nothing
+    /// establishes whom it acts as, so the scope is given the user a tool call would act as: the
+    /// first administrator (add-users D4).
+    /// </summary>
     public T Resolve<T>()
-        where T : notnull => _host.Services.CreateScope().ServiceProvider.GetRequiredService<T>();
+        where T : notnull
+    {
+        var services = _host.Services.CreateScope().ServiceProvider;
+
+        var first = services.GetRequiredService<IUserRepository>().FindFirstAdministrator().GetAwaiter().GetResult()
+            ?? throw new InvalidOperationException("The test database has no administrator to act as.");
+        services.GetRequiredService<McpCurrentUser>().Establish(first);
+
+        return services.GetRequiredService<T>();
+    }
 
     public async ValueTask DisposeAsync()
     {

@@ -99,6 +99,7 @@ public sealed class FiscalInvoiceMigrationTests(PostgresFixture postgres)
         await using (var write = postgres.Context())
         {
             var purchase = Purchase.Record(
+                userId: 1,
                 new DateTime(2026, 7, 1, 11, 22, 33, DateTimeKind.Unspecified),
                 amount: 59.65m,
                 [Expense.Record("Groceries", amount: 59.65m, unitId: 1)],

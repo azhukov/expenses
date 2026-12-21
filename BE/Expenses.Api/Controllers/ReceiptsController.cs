@@ -23,9 +23,11 @@ public sealed class ReceiptsController : ControllerBase
         long id,
         [FromServices] IPurchaseRepository purchases,
         [FromServices] IReceiptImageStore images,
+        [FromServices] ICurrentUser currentUser,
         CancellationToken cancellationToken)
     {
-        var purchase = await purchases.FindById(id, cancellationToken)
+        // Another user's purchase is not found, exactly as a missing one (add-users D6).
+        var purchase = await purchases.FindById(currentUser.Id, id, cancellationToken)
             ?? throw ExpensesException.For(
                 ApplicationErrors.PurchaseNotFound,
                 $"There is no purchase with identifier {id}.",

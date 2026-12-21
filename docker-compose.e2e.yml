@@ -75,6 +75,26 @@ services:
       retries: 20
       start_period: 30s
 
+  # The MCP host over HTTP, so the suite can use a key the client generated (add-users): every
+  # request must carry a user's key, so it is reachable without being open.
+  mcp:
+    build:
+      context: ./BE
+      dockerfile: Expenses.Mcp/Dockerfile
+    environment:
+      EXPENSES_MCP_TRANSPORT: http
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: 8080
+      ConnectionStrings__Expenses: 'Host=postgres;Port=5432;Database=expenses;Username=expenses;Password=expenses'
+      Receipts__RootPath: /var/lib/expenses/receipts
+      TemporaryReceipts__RootPath: /var/lib/expenses/receipts-temp
+    ports:
+      # The port the development stack publishes for it, as for the API.
+      - '5083:8080'
+    depends_on:
+      api:
+        condition: service_healthy
+
   # The fiscal verification service: one recorded invoice, and "no record" for every other (see
   # FE/e2e/portal/server.mjs). Not published — only the API asks it, over the compose network.
   portal:

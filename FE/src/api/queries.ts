@@ -2,6 +2,7 @@ import { type QueryClient, useQuery } from '@tanstack/react-query'
 
 import {
   countPurchases,
+  readMyAccount,
   getPurchase,
   listCategories,
   listMerchants,
@@ -24,6 +25,8 @@ export const queryKeys = {
   merchants: ['merchants'] as const,
   categories: ['categories'] as const,
   units: ['units'] as const,
+  /** The signed-in user's own account: whether they hold an MCP key, never the key (add-users). */
+  account: ['account'] as const,
 }
 
 /**
@@ -70,6 +73,15 @@ export function useUnits() {
  * The whole ledger's count, read only while a clear is being confirmed and never served stale: the
  * number shown is the number the clear will be told to expect.
  */
+/** The signed-in user's account, read fresh whenever it is shown. */
+export function useMyAccount() {
+  return useQuery({
+    queryKey: queryKeys.account,
+    queryFn: readMyAccount,
+    staleTime: 0,
+  })
+}
+
 export function usePurchaseCount() {
   return useQuery({
     queryKey: queryKeys.purchaseCount,

@@ -16,7 +16,8 @@ public sealed class PurchaseService(
     ITemporaryReceiptStore tempStore,
     IReceiptImageStore images,
     IUnitOfWork unitOfWork,
-    IExtractionCandidateStore candidates)
+    IExtractionCandidateStore candidates,
+    ICurrentUser currentUser)
 {
     /// <summary>The page size a caller gets when it asks for none.</summary>
     public const int DefaultPageSize = 50;
@@ -69,7 +70,7 @@ public sealed class PurchaseService(
         // The fast path: one round trip, a clean result, and no exception used as control flow.
         // The unique index the catch below relies on is what makes the guarantee true when two
         // requests race (D4).
-        if (await purchases.FindByOccurrenceAndAmount(resolvedOccurredAt, amount, cancellationToken) is { } already)
+        if (await purchases.FindByOccurrenceAndAmount(currentUser.Id, resolvedOccurredAt, amount, cancellationToken) is { } already)
         {
             return AlreadyRecorded(already);
         }
@@ -99,6 +100,7 @@ public sealed class PurchaseService(
         try
         {
             purchase = Purchase.Record(
+                currentUser.Id,
                 resolvedOccurredAt,
                 amount,
                 lines,
@@ -125,7 +127,7 @@ public sealed class PurchaseService(
             // winner is what both callers asked for, so re-query and hand it back as a success. The
             // capture, if any, was already promoted and is discarded below regardless of who won:
             // its bytes are safely in the permanent store either way.
-            var winner = await purchases.FindByOccurrenceAndAmount(resolvedOccurredAt, amount, cancellationToken)
+            var winner = await purchases.FindByOccurrenceAndAmount(currentUser.Id, resolvedOccurredAt, amount, cancellationToken)
                 ?? throw ExpensesException.For(
                     ApplicationErrors.PurchaseNotFound,
                     "A purchase with this occurrence and amount was recorded concurrently but cannot be read back.",
@@ -134,7 +136,7 @@ public sealed class PurchaseService(
 
             if (capture?.TempKey is { } raced)
             {
-                await tempStore.Delete(raced, cancellationToken);
+                await tempStore.Delete(currentUser.Id, raced, cancellationToken);
             }
 
             return AlreadyRecorded(winner);
@@ -142,7 +144,7 @@ public sealed class PurchaseService(
 
         if (capture?.TempKey is { } confirmed)
         {
-            await tempStore.Delete(confirmed, cancellationToken);
+            await tempStore.Delete(currentUser.Id, confirmed, cancellationToken);
         }
 
         return new RecordPurchaseResult(
@@ -173,7 +175,7 @@ public sealed class PurchaseService(
         MerchantCommand? merchant = null,
         CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(id, cancellationToken);
+        var purchase = await purchases.Require(currentUser.Id, id, cancellationToken);
 
         if (expenses.Count == 0)
         {
@@ -186,7 +188,7 @@ public sealed class PurchaseService(
 
         // The fast path, as for recording, except that a match is a refusal: the person is editing
         // this purchase, and folding it silently into another would lose what they just typed.
-        if (await purchases.FindOtherByOccurrenceAndAmount(revisedOccurredAt, amount, id, cancellationToken) is { } other)
+        if (await purchases.FindOtherByOccurrenceAndAmount(currentUser.Id, revisedOccurredAt, amount, id, cancellationToken) is { } other)
         {
             throw OccurrenceConflict(other, revisedOccurredAt, amount);
         }
@@ -230,7 +232,7 @@ public sealed class PurchaseService(
         {
             // Another writer took the pair between the query above and this update; the index
             // decided, and the loser is told who won exactly as the fast path would have told it.
-            var winner = await purchases.FindOtherByOccurrenceAndAmount(revisedOccurredAt, amount, id, cancellationToken);
+            var winner = await purchases.FindOtherByOccurrenceAndAmount(currentUser.Id, revisedOccurredAt, amount, id, cancellationToken);
 
             throw OccurrenceConflict(winner, revisedOccurredAt, amount);
         }
@@ -248,7 +250,7 @@ public sealed class PurchaseService(
     /// </summary>
     public async Task Delete(long id, CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(id, cancellationToken);
+        var purchase = await purchases.Require(currentUser.Id, id, cancellationToken);
         string? storageKey = purchase.Receipt?.StorageKey;
 
         purchases.Remove(purchase);
@@ -271,7 +273,7 @@ public sealed class PurchaseService(
     /// </summary>
     public async Task<PurchaseView> MarkReviewed(long id, CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(id, cancellationToken);
+        var purchase = await purchases.Require(currentUser.Id, id, cancellationToken);
 
         try
         {
@@ -337,7 +339,7 @@ public sealed class PurchaseService(
     /// <summary>Returns one purchase with its expense lines, merchant and derived saving.</summary>
     public async Task<PurchaseView> Get(long id, CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.FindById(id, cancellationToken)
+        var purchase = await purchases.FindById(currentUser.Id, id, cancellationToken)
             ?? throw ExpensesException.For(
                 ApplicationErrors.PurchaseNotFound,
                 $"There is no purchase with identifier {id}.",
@@ -350,7 +352,7 @@ public sealed class PurchaseService(
 
     /// <summary>How many purchases the ledger holds, across every date.</summary>
     public Task<int> Count(CancellationToken cancellationToken = default)
-        => purchases.Count(cancellationToken);
+        => purchases.Count(currentUser.Id, cancellationToken);
 
     /// <summary>
     /// Deletes every purchase, but only when the caller states how many it expects to delete and the
@@ -382,7 +384,7 @@ public sealed class PurchaseService(
                 ("expectedCount", expected));
         }
 
-        var outcome = await purchases.DeleteAllIfCountIs(expected, cancellationToken);
+        var outcome = await purchases.DeleteAllIfCountIs(currentUser.Id, expected, cancellationToken);
 
         if (!outcome.Deleted)
         {
@@ -437,6 +439,7 @@ public sealed class PurchaseService(
         // Both bounds are inclusive dates, as a user reads them; the repository turns the upper
         // bound into an exclusive instant so that a purchase late on the last day is included.
         var listed = await purchases.List(
+            currentUser.Id,
             new PurchaseListQuery(from, to, skip, resolvedTake, state),
             cancellationToken);
 
@@ -457,7 +460,7 @@ public sealed class PurchaseService(
     {
         RejectInvertedRange(from, to);
 
-        var exported = await purchases.ListForExport(from, to, cancellationToken);
+        var exported = await purchases.ListForExport(currentUser.Id, from, to, cancellationToken);
 
         // One read of each dictionary, whatever the row count. Inactive entries are included: a
         // purchase made at a merchant since retired still happened there.
@@ -517,7 +520,7 @@ public sealed class PurchaseService(
     /// </summary>
     private async Task<Receipt> Promote(Guid tempKey, CancellationToken cancellationToken)
     {
-        byte[] bytes = await tempStore.Read(tempKey, cancellationToken)
+        byte[] bytes = await tempStore.Read(currentUser.Id, tempKey, cancellationToken)
             ?? throw ExpensesException.For(
                 ApplicationErrors.CaptureNotFound,
                 $"No capture was found for key {tempKey}. It may already have been confirmed, "

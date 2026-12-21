@@ -41,7 +41,7 @@ public sealed class ExpensesApi(string connectionString, params (string Key, str
 
     /// <summary>
     /// Whether the host requires sign-in, trusting <see cref="GoogleTokens"/> in place of Google, with
-    /// <see cref="GoogleTokens.Owner"/> as the one allowed address, and whether clients it creates
+    /// <see cref="GoogleTokens.Owner"/> as the first administrator, and whether clients it creates
     /// carry a token for that address. Left unset, it is on for any environment but Development,
     /// because only Development may run without sign-in (add-google-sign-in D3).
     /// </summary>
@@ -94,6 +94,11 @@ public sealed class ExpensesApi(string connectionString, params (string Key, str
             // The suite drives extraction itself, so the drain would otherwise race the tests for
             // the same images.
             ["Extraction:DrainInBackground"] = "false",
+
+            // Whoever starts a host first claims the shared database, so every host names the same
+            // first administrator, signed in or not (add-users D2). A test replaces it to watch an
+            // unclaimed ledger refuse to start.
+            ["Authentication:BootstrapAdmin"] = GoogleTokens.Owner,
         };
 
         if (SignsIn)
@@ -101,7 +106,6 @@ public sealed class ExpensesApi(string connectionString, params (string Key, str
             // Before the test's own settings, so a test can replace any of them.
             configuration["Authentication:Mode"] = "Google";
             configuration["Authentication:Google:ClientId"] = GoogleTokens.ClientId;
-            configuration["Authentication:AllowedEmails:0"] = GoogleTokens.Owner;
         }
 
         foreach (var (key, value) in settings)

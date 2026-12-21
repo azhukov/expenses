@@ -4,8 +4,10 @@ using Expenses.Integration.Tests.Harness;
 namespace Expenses.Integration.Tests.Api;
 
 /// <summary>
-/// Scenarios from access-control: "Sign-in settings fail closed" and "Sign-in can be switched off
-/// only in Development".
+/// Scenarios from access-control: "Sign-in and bootstrap settings fail closed" (the client ID; the
+/// bootstrap half is <see cref="BootstrapAdministratorTests"/>) and "Sign-in can be switched off only
+/// in Development". The allowlist scenarios went with the requirement add-users removed: who may sign
+/// in is the users table now, so there is no allowlist left to be empty or malformed.
 /// </summary>
 [Collection(PostgresCollection.Name)]
 public sealed class SignInSettingsTests(PostgresFixture postgres) : IAsyncLifetime
@@ -25,38 +27,12 @@ public sealed class SignInSettingsTests(PostgresFixture postgres) : IAsyncLifeti
     [Fact]
     public void A_missing_client_ID_stops_the_host()
     {
-        var host = Host("Railway", signIn: false, ("Authentication:AllowedEmails:0", GoogleTokens.Owner));
+        var host = Host("Railway", signIn: false);
 
         var error = Record.Exception(() => host.CreateClient());
 
         Assert.NotNull(error);
         Assert.Contains("Authentication:Google:ClientId", error.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void An_empty_allowlist_stops_the_host()
-    {
-        var host = Host("Railway", signIn: false, ("Authentication:Google:ClientId", GoogleTokens.ClientId));
-
-        var error = Record.Exception(() => host.CreateClient());
-
-        Assert.NotNull(error);
-        Assert.Contains("Authentication:AllowedEmails", error.ToString(), StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData("owner")]
-    [InlineData("@example.com")]
-    [InlineData("owner@")]
-    [InlineData("owner@exa@mple.com")]
-    public void A_malformed_allowlist_entry_stops_the_host(string entry)
-    {
-        var host = Host("Testing", signIn: true, ("Authentication:AllowedEmails:0", entry));
-
-        var error = Record.Exception(() => host.CreateClient());
-
-        Assert.NotNull(error);
-        Assert.Contains($"'{entry}'", error.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

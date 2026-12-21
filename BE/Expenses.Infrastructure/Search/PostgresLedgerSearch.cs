@@ -62,6 +62,7 @@ internal sealed class PostgresLedgerSearch(ExpensesDbContext context, IEmbedder 
         """;
 
     public async Task<IReadOnlyList<ExpenseGroupView>> Groups(
+        int ownerId,
         string query,
         DateOnly? from,
         DateOnly? to,
@@ -77,7 +78,8 @@ internal sealed class PostgresLedgerSearch(ExpensesDbContext context, IEmbedder 
                 from expenses e
                 join purchases p on p.id = e.purchase_id
                 left join categories c on c.id = e.category_id
-                where (@from::date is null or p.occurred_at >= @from::date)
+                where p.user_id = @owner
+                  and (@from::date is null or p.occurred_at >= @from::date)
                   and (@to::date is null or p.occurred_at < @to::date + 1)
             ),
             candidates as (select distinct text_key from lines where text_key <> ''),
@@ -101,9 +103,14 @@ internal sealed class PostgresLedgerSearch(ExpensesDbContext context, IEmbedder 
             limit @limit
             """;
 
+        // The owner filters lines first, like the range: another user's lines are never candidates,
+        // so they cannot add to a group's count or total, nor make a group exist (add-users D5).
+        var parameters = await Prepare(query, limit, from, to, cancellationToken);
+        parameters.Add(new NpgsqlParameter("owner", ownerId));
+
         return await Query(
             sql,
-            await Prepare(query, limit, from, to, cancellationToken),
+            parameters,
             reader => new ExpenseGroupView(
                 reader.GetString(0),
                 reader.IsDBNull(1) ? null : reader.GetDouble(1),
@@ -117,6 +124,7 @@ internal sealed class PostgresLedgerSearch(ExpensesDbContext context, IEmbedder 
     }
 
     public async Task<IReadOnlyList<ExpenseLineView>> Lines(
+        int ownerId,
         IReadOnlyList<string> texts,
         DateOnly? from,
         DateOnly? to,
@@ -130,7 +138,8 @@ internal sealed class PostgresLedgerSearch(ExpensesDbContext context, IEmbedder 
             left join merchants m on m.id = p.merchant_id
             left join units u on u.id = e.unit_id
             left join categories c on c.id = e.category_id
-            where search_key(e.description) in (select search_key(text) from unnest(@texts) text)
+            where p.user_id = @owner
+              and search_key(e.description) in (select search_key(text) from unnest(@texts) text)
               and (@from::date is null or p.occurred_at >= @from::date)
               and (@to::date is null or p.occurred_at < @to::date + 1)
             order by p.occurred_at, e.id
@@ -138,6 +147,7 @@ internal sealed class PostgresLedgerSearch(ExpensesDbContext context, IEmbedder 
 
         NpgsqlParameter[] parameters =
         [
+            new("owner", ownerId),
             new("texts", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = texts.ToArray() },
             Date("from", from),
             Date("to", to),

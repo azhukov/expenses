@@ -65,7 +65,12 @@ public static class ErrorHandling
             or ApplicationErrors.UnitAliasIsUnitCode
             or ApplicationErrors.PurchaseClearCountMismatch
             or ApplicationErrors.PurchaseOccurrenceConflict
-            or ApplicationErrors.PurchaseReviewNotAwaiting => StatusCodes.Status409Conflict,
+            or ApplicationErrors.PurchaseReviewNotAwaiting
+            or ApplicationErrors.UserExists
+            or ApplicationErrors.UserOwnsPurchases
+            or ApplicationErrors.UserLastAdministrator => StatusCodes.Status409Conflict,
+
+        ApplicationErrors.NotAdministrator => StatusCodes.Status403Forbidden,
 
         ApplicationErrors.ReceiptImageTooLarge => StatusCodes.Status413PayloadTooLarge,
         ApplicationErrors.ReceiptImageUnsupportedFormat => StatusCodes.Status415UnsupportedMediaType,

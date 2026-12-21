@@ -145,7 +145,7 @@ public sealed class LedgerClearTests(PostgresFixture postgres)
 
         var first = await Capture(client, Jpeg(0xC1));
         long purchaseId = await Confirm(client, first, 6.60m);
-        string storageKey = (await api.Resolve<IPurchaseRepository>().FindById(purchaseId))!.Receipt!.StorageKey;
+        string storageKey = (await api.Resolve<IPurchaseRepository>().FindById(TestUsers.First, purchaseId))!.Receipt!.StorageKey;
         Assert.NotNull(await api.Resolve<IReceiptImageStore>().Read(storageKey));
 
         var pending = await Capture(client, Jpeg(0xC2));

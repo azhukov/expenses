@@ -30,10 +30,10 @@ public sealed class ClearLedgerTests
     public ClearLedgerTests() => _ledger.Given(Unit.Create("PCS", "Piece", "pcs", Unit.UnitKind.Count));
 
     private PurchaseService Subject
-        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger);
 
     private ReceiptService Receipts
-        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([FakeStep.Silent("fiscal")]), _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([FakeStep.Silent("fiscal")]), _ledger, _ledger);
 
     // ---- Counting -----------------------------------------------------------
 
@@ -220,6 +220,7 @@ public sealed class ClearLedgerTests
         var invoice = FiscalInvoice.Create();
         invoice.SupplyIdentifiers(Ikof, jikr: null);
         _ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred,
             8.48m,
             [Expense.Record("Groceries", 8.48m)],
@@ -234,6 +235,7 @@ public sealed class ClearLedgerTests
 
     private Purchase GivenPurchase(DateTime occurredAt, decimal amount, StoredReceiptFile? receipt = null)
         => _ledger.Given(Purchase.Record(
+            userId: 1,
             occurredAt,
             amount,
             [Expense.Record("Groceries", amount)],

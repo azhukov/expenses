@@ -49,6 +49,7 @@ public static class ExpensesInfrastructure
         services.AddScoped<IUnitRepository, UnitRepository>();
         services.AddScoped<IUnitAliasRepository, UnitAliasRepository>();
         services.AddScoped<IMerchantRepository, MerchantRepository>();
+        services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IUnitOfWork, ExpensesUnitOfWork>();
 
         // Registered here rather than in the host: which dependency has to answer before this
@@ -184,6 +185,8 @@ public static class ExpensesInfrastructure
         services.AddScoped<UnitService>();
         services.AddScoped<ReceiptService>();
         services.AddScoped<ExpenseSearchService>();
+        services.AddScoped<UserService>();
+        services.AddScoped<McpKeyAuthentication>();
     }
 
     private static TOptions Bind<TOptions>(IConfiguration configuration, string section)

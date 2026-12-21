@@ -43,7 +43,7 @@ public sealed class OrphanCaptureSweepTests(PostgresFixture postgres) : IAsyncLi
     public async Task An_old_unconfirmed_capture_is_swept_away()
     {
         var store = _services.GetRequiredService<ITemporaryReceiptStore>();
-        var capture = await store.Save(Jpeg(0x81));
+        var capture = await store.Save(TestUsers.First, Jpeg(0x81));
 
         var hostedServices = _services.GetServices<IHostedService>().ToList();
         foreach (var service in hostedServices)
@@ -54,12 +54,12 @@ public sealed class OrphanCaptureSweepTests(PostgresFixture postgres) : IAsyncLi
         try
         {
             var deadline = DateTime.UtcNow.AddSeconds(5);
-            while (await store.Read(capture.Key) is not null && DateTime.UtcNow < deadline)
+            while (await store.Read(TestUsers.First, capture.Key) is not null && DateTime.UtcNow < deadline)
             {
                 await Task.Delay(50);
             }
 
-            Assert.Null(await store.Read(capture.Key));
+            Assert.Null(await store.Read(TestUsers.First, capture.Key));
         }
         finally
         {

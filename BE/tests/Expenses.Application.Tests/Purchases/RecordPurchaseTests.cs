@@ -28,7 +28,21 @@ public sealed class RecordPurchaseTests
     public RecordPurchaseTests() => _ledger.Given(Unit.Create(Piece, "Piece", "pcs", Unit.UnitKind.Count));
 
     private PurchaseService Subject
-        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger);
+
+    /// <summary>purchase-recording, "A purchase belongs to the user who recorded it" (add-users D3, D4).</summary>
+    [Fact]
+    public async Task Recording_assigns_the_caller()
+    {
+        _ledger.CurrentUserId = 7;
+
+        var result = await Subject.Record(
+            new DateTime(2026, 8, 19, 14, 3, 0, DateTimeKind.Unspecified),
+            12.40m,
+            [new ExpenseCommand("Lunch", 12.40m, UnitCode: Piece)]);
+
+        Assert.Equal(7, Assert.Single(_ledger.Purchases, purchase => purchase.Id == result.Purchase.Id).UserId);
+    }
 
     [Fact]
     public async Task Manual_single_line_entry()
@@ -116,7 +130,7 @@ public sealed class RecordPurchaseTests
     {
         // The guard queried, found nothing, and another writer committed first — the case the
         // unique index exists for (D4). The insert must lose and the winner must be returned.
-        _ledger.ConcurrentWinner = Purchase.Record(s_occurred, 12.40m, [Expense.Record("Lunch", 12.40m)]);
+        _ledger.ConcurrentWinner = Purchase.Record(userId: 1, s_occurred, 12.40m, [Expense.Record("Lunch", 12.40m)]);
 
         var result = await Subject.Record(
             s_occurred,

@@ -77,10 +77,22 @@ internal sealed class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
         ConfigureFiscalInvoice(builder);
 
         // The guarantee itself, rather than a check the application makes: two identical requests
-        // arriving together is exactly the case a check-then-insert loses (D4).
-        builder.HasIndex(purchase => new { purchase.OccurredAt, purchase.Amount })
-            .HasDatabaseName("ix_purchases_occurred_at_amount")
+        // arriving together is exactly the case a check-then-insert loses (D4). Per owner, because a
+        // guard spanning users would hand one user's purchase back to another (add-users D7). Leading
+        // with user_id, it is also the index every owner-scoped query starts from.
+        builder.HasIndex(purchase => new { purchase.UserId, purchase.OccurredAt, purchase.Amount })
+            .HasDatabaseName("ix_purchases_user_id_occurred_at_amount")
             .IsUnique();
+
+        builder.Property(purchase => purchase.UserId).HasColumnName("user_id");
+
+        // Restrict: deleting a user who still owns purchases is refused by the use case, and the
+        // database refuses it again should anything get past that (add-users D1).
+        builder.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(purchase => purchase.UserId)
+            .HasConstraintName("FK_purchases_users_user_id")
+            .OnDelete(DeleteBehavior.Restrict);
 
         // An unmatched merchant is the one a user searches for by half-remembered name (D14).
         builder.HasIndex(purchase => purchase.MerchantRaw)

@@ -9,16 +9,19 @@ namespace Expenses.Infrastructure.Persistence;
 /// </summary>
 internal sealed class PurchaseRepository(ExpensesDbContext context) : IPurchaseRepository
 {
-    public async Task<Purchase?> FindById(long id, CancellationToken cancellationToken = default)
-        => await context.Purchases.FirstOrDefaultAsync(purchase => purchase.Id == id, cancellationToken);
+    public async Task<Purchase?> FindById(int ownerId, long id, CancellationToken cancellationToken = default)
+        => await context.Purchases.FirstOrDefaultAsync(
+            purchase => purchase.Id == id && purchase.UserId == ownerId,
+            cancellationToken);
 
     /// <summary>The fast path of the duplicate guard (D4).</summary>
     public async Task<Purchase?> FindByOccurrenceAndAmount(
+        int ownerId,
         DateTime occurredAt,
         decimal amount,
         CancellationToken cancellationToken = default)
         => await context.Purchases.FirstOrDefaultAsync(
-            purchase => purchase.OccurredAt == occurredAt && purchase.Amount == amount,
+            purchase => purchase.UserId == ownerId && purchase.OccurredAt == occurredAt && purchase.Amount == amount,
             cancellationToken);
 
     /// <remarks>Expense lines go by the cascade on their foreign key; the receipt reference and the
@@ -26,18 +29,23 @@ internal sealed class PurchaseRepository(ExpensesDbContext context) : IPurchaseR
     public void Remove(Purchase purchase) => context.Purchases.Remove(purchase);
 
     public async Task<Purchase?> FindOtherByOccurrenceAndAmount(
+        int ownerId,
         DateTime occurredAt,
         decimal amount,
         long exceptId,
         CancellationToken cancellationToken = default)
         => await context.Purchases.FirstOrDefaultAsync(
-            purchase => purchase.Id != exceptId && purchase.OccurredAt == occurredAt && purchase.Amount == amount,
+            purchase => purchase.UserId == ownerId
+                && purchase.Id != exceptId
+                && purchase.OccurredAt == occurredAt
+                && purchase.Amount == amount,
             cancellationToken);
 
     /// <summary>
     /// Byte-identical receipts share one file, so removing one purchase's receipt must not remove
     /// a file another purchase is still showing (D11). The index on the storage key is what makes
-    /// this a lookup rather than a scan.
+    /// this a lookup rather than a scan. Deliberately not scoped to an owner: the file is shared by
+    /// whoever's purchases refer to it (add-users D8).
     /// </summary>
     public async Task<int> CountByReceiptStorageKey(
         string storageKey,
@@ -47,8 +55,9 @@ internal sealed class PurchaseRepository(ExpensesDbContext context) : IPurchaseR
             cancellationToken);
 
     /// <inheritdoc />
-    public async Task<Purchase?> FindLatestByInvoiceCode(string ikof, CancellationToken cancellationToken = default)
+    public async Task<Purchase?> FindLatestByInvoiceCode(int ownerId, string ikof, CancellationToken cancellationToken = default)
         => await context.Purchases
+            .Where(purchase => purchase.UserId == ownerId)
             .Where(purchase => purchase.Fiscal!.FiscalIkofSupplied == ikof
                 || purchase.Fiscal!.FiscalIkofExtracted == ikof)
             .OrderByDescending(purchase => purchase.OccurredAt)
@@ -60,9 +69,10 @@ internal sealed class PurchaseRepository(ExpensesDbContext context) : IPurchaseR
     /// 23:00 on the last day of a month belongs in that month's report.
     /// </summary>
     public async Task<IReadOnlyList<Purchase>> List(
+        int ownerId,
         PurchaseListQuery query,
         CancellationToken cancellationToken = default)
-        => await InRange(context.Purchases, query.From, query.To)
+        => await InRange(context.Purchases.Where(purchase => purchase.UserId == ownerId), query.From, query.To)
             .Where(purchase => query.State == null || purchase.Extraction == query.State)
             .OrderByDescending(purchase => purchase.OccurredAt)
             .ThenByDescending(purchase => purchase.Id)
@@ -73,10 +83,11 @@ internal sealed class PurchaseRepository(ExpensesDbContext context) : IPurchaseR
     /// <inheritdoc />
     /// <remarks>Untracked: an export reads, and nothing it reads is written back.</remarks>
     public async Task<IReadOnlyList<Purchase>> ListForExport(
+        int ownerId,
         DateOnly? from,
         DateOnly? to,
         CancellationToken cancellationToken = default)
-        => await InRange(context.Purchases.AsNoTracking(), from, to)
+        => await InRange(context.Purchases.AsNoTracking().Where(purchase => purchase.UserId == ownerId), from, to)
             .OrderBy(purchase => purchase.OccurredAt)
             .ThenBy(purchase => purchase.Id)
             .ToListAsync(cancellationToken);
@@ -107,8 +118,8 @@ internal sealed class PurchaseRepository(ExpensesDbContext context) : IPurchaseR
     }
 
     /// <inheritdoc />
-    public async Task<int> Count(CancellationToken cancellationToken = default)
-        => await context.Purchases.CountAsync(cancellationToken);
+    public async Task<int> Count(int ownerId, CancellationToken cancellationToken = default)
+        => await context.Purchases.CountAsync(purchase => purchase.UserId == ownerId, cancellationToken);
 
     /// <summary>
     /// One transaction: lock <c>purchases</c> against writes (reads still proceed), count, and either
@@ -116,8 +127,14 @@ internal sealed class PurchaseRepository(ExpensesDbContext context) : IPurchaseR
     /// cascades <c>expenses</c>; receipt and fiscal data are columns on the row (D2 of
     /// add-clear-all-expenses).
     /// </summary>
-    public async Task<PurchaseClearOutcome> DeleteAllIfCountIs(int expected, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// The lock is still the whole table: it is what orders the count against concurrent writes, and
+    /// a clear is rare enough that briefly holding up another user's write costs nothing (add-users).
+    /// </remarks>
+    public async Task<PurchaseClearOutcome> DeleteAllIfCountIs(int ownerId, int expected, CancellationToken cancellationToken = default)
     {
+        var owned = context.Purchases.Where(purchase => purchase.UserId == ownerId);
+
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
 
         // SHARE ROW EXCLUSIVE conflicts with the ROW EXCLUSIVE every insert, update and delete takes,
@@ -127,7 +144,7 @@ internal sealed class PurchaseRepository(ExpensesDbContext context) : IPurchaseR
             "LOCK TABLE purchases IN SHARE ROW EXCLUSIVE MODE",
             cancellationToken);
 
-        int count = await context.Purchases.CountAsync(cancellationToken);
+        int count = await owned.CountAsync(cancellationToken);
 
         if (count != expected)
         {
@@ -135,17 +152,17 @@ internal sealed class PurchaseRepository(ExpensesDbContext context) : IPurchaseR
             return PurchaseClearOutcome.Mismatch(count);
         }
 
-        var ids = await context.Purchases
+        var ids = await owned
             .Select(purchase => purchase.Id)
             .ToListAsync(cancellationToken);
 
-        var storageKeys = await context.Purchases
+        var storageKeys = await owned
             .Where(purchase => purchase.Receipt!.StorageKey != null)
             .Select(purchase => purchase.Receipt!.StorageKey)
             .Distinct()
             .ToListAsync(cancellationToken);
 
-        await context.Purchases.ExecuteDeleteAsync(cancellationToken);
+        await owned.ExecuteDeleteAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         return new PurchaseClearOutcome(count, Deleted: true, ids, storageKeys);

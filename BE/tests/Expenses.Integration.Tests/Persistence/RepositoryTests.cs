@@ -39,6 +39,7 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
 
         var purchase = Purchase.Record(
+            userId: 1,
             At(1),
             8.48m,
             [Expense.Record("Sladoled", 4.49m), Expense.Record("Cokolada", 3.99m)],
@@ -49,7 +50,7 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
 
         using var reading = _services.CreateScope();
         var stored = await reading.ServiceProvider.GetRequiredService<IPurchaseRepository>()
-            .FindById(purchase.Id);
+            .FindById(TestUsers.First, purchase.Id);
 
         Assert.NotNull(stored);
         Assert.Equal(2, stored.Expenses.Count);
@@ -59,27 +60,27 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
     [Fact]
     public async Task A_purchase_is_found_by_its_occurrence_and_amount()
     {
-        await Given(Purchase.Record(At(2), 12.40m, [Expense.Record("Lunch", 12.40m)]));
+        await Given(Purchase.Record(userId: 1, At(2), 12.40m, [Expense.Record("Lunch", 12.40m)]));
 
         using var scope = _services.CreateScope();
         var found = await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>()
-            .FindByOccurrenceAndAmount(At(2), 12.40m);
+            .FindByOccurrenceAndAmount(TestUsers.First, At(2), 12.40m);
 
         Assert.NotNull(found);
         Assert.Equal(12.40m, found.Amount);
         Assert.Null(await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>()
-            .FindByOccurrenceAndAmount(At(2), 12.50m));
+            .FindByOccurrenceAndAmount(TestUsers.First, At(2), 12.50m));
     }
 
     [Fact]
     public async Task A_second_insert_of_the_same_pair_is_reported_as_a_duplicate()
     {
-        await Given(Purchase.Record(At(3), 5.00m, [Expense.Record("Coffee", 5.00m)]));
+        await Given(Purchase.Record(userId: 1, At(3), 5.00m, [Expense.Record("Coffee", 5.00m)]));
 
         using var scope = _services.CreateScope();
         var purchases = scope.ServiceProvider.GetRequiredService<IPurchaseRepository>();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
-        await purchases.Add(Purchase.Record(At(3), 5.00m, [Expense.Record("Coffee", 5.00m)]));
+        await purchases.Add(Purchase.Record(userId: 1, At(3), 5.00m, [Expense.Record("Coffee", 5.00m)]));
 
         // The unique violation is translated here, so the guard stays expressed in the use case
         // rather than an infrastructure exception surfacing through it (D4).
@@ -95,17 +96,17 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
         // Days of their own, because the range is what is under test and every other test in the
         // suite writes to the base day.
         var first = At(4).AddDays(30);
-        await Given(Purchase.Record(first, 1.11m, [Expense.Record("One", 1.11m)]));
-        await Given(Purchase.Record(first.AddDays(1), 2.22m, [Expense.Record("Two", 2.22m)]));
-        await Given(Purchase.Record(first.AddDays(2), 3.33m, [Expense.Record("Three", 3.33m)]));
+        await Given(Purchase.Record(userId: 1, first, 1.11m, [Expense.Record("One", 1.11m)]));
+        await Given(Purchase.Record(userId: 1, first.AddDays(1), 2.22m, [Expense.Record("Two", 2.22m)]));
+        await Given(Purchase.Record(userId: 1, first.AddDays(2), 3.33m, [Expense.Record("Three", 3.33m)]));
 
         // Outside the range on either side, so the bounds are asserted rather than assumed.
-        await Given(Purchase.Record(first.AddDays(-1), 9.99m, [Expense.Record("Before", 9.99m)]));
-        await Given(Purchase.Record(first.AddDays(3), 8.88m, [Expense.Record("After", 8.88m)]));
+        await Given(Purchase.Record(userId: 1, first.AddDays(-1), 9.99m, [Expense.Record("Before", 9.99m)]));
+        await Given(Purchase.Record(userId: 1, first.AddDays(3), 8.88m, [Expense.Record("After", 8.88m)]));
 
         using var scope = _services.CreateScope();
         var listed = await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>()
-            .List(new PurchaseListQuery(
+            .List(TestUsers.First, new PurchaseListQuery(
                 DateOnly.FromDateTime(first),
                 DateOnly.FromDateTime(first.AddDays(2)),
                 Skip: 0,
@@ -119,15 +120,15 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
     public async Task A_listing_page_skips_and_takes()
     {
         var day = At(8).AddDays(60);
-        await Given(Purchase.Record(day, 1.01m, [Expense.Record("One", 1.01m)]));
-        await Given(Purchase.Record(day.AddHours(1), 2.02m, [Expense.Record("Two", 2.02m)]));
-        await Given(Purchase.Record(day.AddHours(2), 3.03m, [Expense.Record("Three", 3.03m)]));
+        await Given(Purchase.Record(userId: 1, day, 1.01m, [Expense.Record("One", 1.01m)]));
+        await Given(Purchase.Record(userId: 1, day.AddHours(1), 2.02m, [Expense.Record("Two", 2.02m)]));
+        await Given(Purchase.Record(userId: 1, day.AddHours(2), 3.03m, [Expense.Record("Three", 3.03m)]));
 
         using var scope = _services.CreateScope();
         var purchases = scope.ServiceProvider.GetRequiredService<IPurchaseRepository>();
         var listedDay = DateOnly.FromDateTime(day);
 
-        var page = await purchases.List(new PurchaseListQuery(listedDay, listedDay, Skip: 1, Take: 1));
+        var page = await purchases.List(TestUsers.First, new PurchaseListQuery(listedDay, listedDay, Skip: 1, Take: 1));
 
         Assert.Equal([2.02m], page.Select(purchase => purchase.Amount));
     }
@@ -196,6 +197,7 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
     public async Task A_search_finds_verbatim_merchant_text_on_a_purchase()
     {
         await Given(Purchase.Record(
+            userId: 1,
             At(9),
             4.20m,
             [Expense.Record("Kafa", 4.20m)],
@@ -221,10 +223,10 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
         using var scope = _services.CreateScope();
         var purchases = scope.ServiceProvider.GetRequiredService<IPurchaseRepository>();
 
-        var found = await purchases.FindLatestByInvoiceCode(Ikof);
+        var found = await purchases.FindLatestByInvoiceCode(TestUsers.First, Ikof);
 
         Assert.Equal(At(101), found?.OccurredAt);
-        Assert.Null(await purchases.FindLatestByInvoiceCode("NOBODYHASTHISCODE"));
+        Assert.Null(await purchases.FindLatestByInvoiceCode(TestUsers.First, "NOBODYHASTHISCODE"));
     }
 
     private static Purchase WithInvoice(DateTime occurredAt, string? supplied = null, string? extracted = null)
@@ -234,6 +236,7 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
         invoice.RecordExtractedIdentifiers(extracted, jikr: null, FiscalInvoice.FiscalSource.DecodedFromCode);
 
         return Purchase.Record(
+            userId: 1,
             occurredAt,
             1.00m,
             [Expense.Record("Coffee", 1.00m)],

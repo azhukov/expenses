@@ -14,7 +14,11 @@ public sealed class McpLoggingTests(PostgresFixture postgres) : IAsyncLifetime
 {
     private readonly string _contentRoot = Directory.CreateTempSubdirectory("expenses-mcp-logging-tests-").FullName;
 
-    public Task InitializeAsync() => postgres.Migrate();
+    public async Task InitializeAsync()
+    {
+        await postgres.Migrate();
+        await TestUsers.GiveFirstUserTheTestKey(postgres.ConnectionString);
+    }
 
     public Task DisposeAsync()
     {
@@ -25,7 +29,10 @@ public sealed class McpLoggingTests(PostgresFixture postgres) : IAsyncLifetime
     [Fact]
     public async Task Stdio_transport_speaks_only_protocol_on_stdout()
     {
-        await using var process = ExpensesMcpProcess.Start(postgres.ConnectionString, _contentRoot);
+        await using var process = ExpensesMcpProcess.Start(
+            postgres.ConnectionString,
+            _contentRoot,
+            (Expenses.Mcp.McpSignIn.KeySetting, TestUsers.FirstMcpKey));
 
         // A real MCP client, parsing the process's real stdout as newline-delimited JSON-RPC: if a
         // log line ever lands on stdout instead of stderr, framing breaks and this throws or hangs

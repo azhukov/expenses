@@ -23,9 +23,9 @@ public sealed class PurchaseExportStorageTests(PostgresFixture postgres)
     public async Task Without_bounds_every_purchase_comes_oldest_first_with_its_expenses()
     {
         await using var ledger = await Ledger.Start(postgres, "export_all");
-        await ledger.Given(Purchase.Record(At(2026, 10, 3), 3.00m, [Expense.Record("C", 3.00m)]));
-        await ledger.Given(Purchase.Record(At(2025, 1, 1), 1.00m, [Expense.Record("A", 0.25m), Expense.Record("B", 0.75m)]));
-        await ledger.Given(Purchase.Record(At(2026, 10, 2), 2.00m, [Expense.Record("B", 2.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, At(2026, 10, 3), 3.00m, [Expense.Record("C", 3.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, At(2025, 1, 1), 1.00m, [Expense.Record("A", 0.25m), Expense.Record("B", 0.75m)]));
+        await ledger.Given(Purchase.Record(userId: 1, At(2026, 10, 2), 2.00m, [Expense.Record("B", 2.00m)]));
 
         var exported = await ledger.Export(null, null);
 
@@ -38,8 +38,8 @@ public sealed class PurchaseExportStorageTests(PostgresFixture postgres)
     public async Task Purchases_at_the_same_moment_come_in_the_order_they_were_recorded()
     {
         await using var ledger = await Ledger.Start(postgres, "export_same_moment");
-        var first = await ledger.Given(Purchase.Record(At(2026, 10, 1), 5.00m, [Expense.Record("A", 5.00m)]));
-        var second = await ledger.Given(Purchase.Record(At(2026, 10, 1), 1.00m, [Expense.Record("B", 1.00m)]));
+        var first = await ledger.Given(Purchase.Record(userId: 1, At(2026, 10, 1), 5.00m, [Expense.Record("A", 5.00m)]));
+        var second = await ledger.Given(Purchase.Record(userId: 1, At(2026, 10, 1), 1.00m, [Expense.Record("B", 1.00m)]));
 
         var exported = await ledger.Export(null, null);
 
@@ -50,10 +50,10 @@ public sealed class PurchaseExportStorageTests(PostgresFixture postgres)
     public async Task The_last_day_is_included_whole()
     {
         await using var ledger = await Ledger.Start(postgres, "export_last_day");
-        await ledger.Given(Purchase.Record(At(2026, 10, 1, 0, 0, 0), 1.00m, [Expense.Record("A", 1.00m)]));
-        await ledger.Given(Purchase.Record(At(2026, 10, 31, 23, 59, 30), 2.00m, [Expense.Record("B", 2.00m)]));
-        await ledger.Given(Purchase.Record(At(2026, 11, 1, 0, 0, 0), 3.00m, [Expense.Record("C", 3.00m)]));
-        await ledger.Given(Purchase.Record(At(2026, 9, 30, 23, 59, 59), 4.00m, [Expense.Record("D", 4.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, At(2026, 10, 1, 0, 0, 0), 1.00m, [Expense.Record("A", 1.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, At(2026, 10, 31, 23, 59, 30), 2.00m, [Expense.Record("B", 2.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, At(2026, 11, 1, 0, 0, 0), 3.00m, [Expense.Record("C", 3.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, At(2026, 9, 30, 23, 59, 59), 4.00m, [Expense.Record("D", 4.00m)]));
 
         var exported = await ledger.Export(new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31));
 
@@ -64,8 +64,8 @@ public sealed class PurchaseExportStorageTests(PostgresFixture postgres)
     public async Task A_start_alone_and_an_end_alone_each_bound_their_side()
     {
         await using var ledger = await Ledger.Start(postgres, "export_one_bound");
-        await ledger.Given(Purchase.Record(At(2026, 10, 14, 23, 59, 59), 1.00m, [Expense.Record("A", 1.00m)]));
-        await ledger.Given(Purchase.Record(At(2026, 10, 15, 0, 0, 0), 2.00m, [Expense.Record("B", 2.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, At(2026, 10, 14, 23, 59, 59), 1.00m, [Expense.Record("A", 1.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, At(2026, 10, 15, 0, 0, 0), 2.00m, [Expense.Record("B", 2.00m)]));
 
         var fromOnly = await ledger.Export(new DateOnly(2026, 10, 15), null);
         var toOnly = await ledger.Export(null, new DateOnly(2026, 10, 14));
@@ -86,7 +86,7 @@ public sealed class PurchaseExportStorageTests(PostgresFixture postgres)
             for (int i = 0; i < count; i++)
             {
                 decimal amount = 1.00m + i;
-                await purchases.Add(Purchase.Record(At(2026, 1, 1).AddHours(i), amount, [Expense.Record("Line", amount)]));
+                await purchases.Add(Purchase.Record(userId: 1, At(2026, 1, 1).AddHours(i), amount, [Expense.Record("Line", amount)]));
             }
 
             await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChanges();
@@ -116,6 +116,7 @@ public sealed class PurchaseExportStorageTests(PostgresFixture postgres)
                         [$"ConnectionStrings:{ExpensesInfrastructure.ConnectionName}"] = connectionString,
                     })
                     .Build())
+                .AddSingleton<ICurrentUser>(new FixedCurrentUser(TestUsers.First))
                 .BuildServiceProvider();
 
             await services.PrepareExpensesDatabase(applyMigrations: true);
@@ -137,7 +138,7 @@ public sealed class PurchaseExportStorageTests(PostgresFixture postgres)
         {
             using var scope = Services.CreateScope();
 
-            return await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().ListForExport(from, to);
+            return await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().ListForExport(TestUsers.First, from, to);
         }
 
         public ValueTask DisposeAsync() => Services.DisposeAsync();

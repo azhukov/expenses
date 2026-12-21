@@ -1,3 +1,4 @@
+using Expenses.Application.Interfaces;
 using Expenses.Infrastructure;
 using Expenses.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -42,6 +43,10 @@ public static class ExpensesDatabase
             .AddExpensesInfrastructure(new ConfigurationBuilder()
                 .AddInMemoryCollection(configuration)
                 .Build())
+
+            // A host supplies whom a use case acts as (add-users D4); with no host, these tests act as
+            // the first user, the one the shared database's purchases have always belonged to.
+            .AddSingleton<ICurrentUser>(new FixedCurrentUser(TestUsers.First))
             .BuildServiceProvider();
     }
 

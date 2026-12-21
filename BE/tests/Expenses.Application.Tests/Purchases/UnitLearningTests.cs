@@ -38,10 +38,10 @@ public sealed class UnitLearningTests
     }
 
     private PurchaseService Purchases
-        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger);
 
     private ReceiptService Receipts
-        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([]), _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([]), _ledger, _ledger);
 
     // ---- Resolving a line's unit from its printed text ---------------------
 
@@ -177,6 +177,7 @@ public sealed class UnitLearningTests
     public async Task History_is_not_re_matched()
     {
         var earlier = _ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred.AddDays(-1),
             2.50m,
             [Expense.Record("JAJA", 2.50m, unitRaw: "KD")]));
@@ -191,6 +192,7 @@ public sealed class UnitLearningTests
     public async Task A_receipt_whose_units_all_match_can_be_confirmed_unchanged()
     {
         var purchase = _ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred,
             2.50m,
             [Expense.Record("Groceries", 2.50m)],
@@ -208,7 +210,7 @@ public sealed class UnitLearningTests
                 ],
                 total: 2.50m)).ReadingImage();
 
-        await new ReceiptService(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([vision]), _ledger)
+        await new ReceiptService(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([vision]), _ledger, _ledger)
             .RerunExtraction(purchase.Id);
         var confirmed = await Receipts.ConfirmCandidates(purchase.Id);
 
@@ -278,6 +280,7 @@ public sealed class UnitLearningTests
     public async Task A_receipt_with_inferred_units_can_be_confirmed_unchanged()
     {
         var purchase = _ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred,
             3.50m,
             [Expense.Record("Groceries", 3.50m)],
@@ -296,7 +299,7 @@ public sealed class UnitLearningTests
                 ],
                 total: 3.50m)).ReadingImage();
 
-        await new ReceiptService(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([vision]), _ledger)
+        await new ReceiptService(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([vision]), _ledger, _ledger)
             .RerunExtraction(purchase.Id);
         var confirmed = await Receipts.ConfirmCandidates(purchase.Id);
 
@@ -369,6 +372,7 @@ public sealed class UnitLearningTests
 
     private Purchase GivenPurchaseWithLine(string unitRaw, Unit unit)
         => _ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred,
             0.50m,
             [Expense.Record("PFAND", 0.50m, quantity: 1m, unitId: unit.Id, unitRaw: unitRaw)]));
@@ -376,6 +380,7 @@ public sealed class UnitLearningTests
     private Purchase GivenExtractedPurchase(ExtractionCandidate candidate)
     {
         var purchase = _ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred,
             candidate.Amount!.Value,
             [Expense.Record("Groceries", candidate.Amount!.Value)],

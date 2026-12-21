@@ -21,6 +21,7 @@ public sealed class ReceiptService(
     IUnitAliasRepository aliases,
     ExtractionCascade cascade,
     IUnitOfWork unitOfWork,
+    ICurrentUser currentUser,
     ExtractionOptions? options = null)
 {
     /// <summary>
@@ -127,7 +128,7 @@ public sealed class ReceiptService(
     {
         // Rejected before anything is written, even temporarily: the same format/size checks the
         // permanent store applies, reused rather than duplicated.
-        var capture = await tempStore.Save(content, cancellationToken);
+        var capture = await tempStore.Save(currentUser.Id, content, cancellationToken);
 
         // No purchase exists yet, so there is nothing to identify this image by beyond its own
         // bytes; the cascade's purchase identifier is purely descriptive metadata on the result.
@@ -204,7 +205,7 @@ public sealed class ReceiptService(
     /// </summary>
     public async Task<PurchaseView> Delete(long purchaseId, CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(purchaseId, cancellationToken);
+        var purchase = await purchases.Require(currentUser.Id, purchaseId, cancellationToken);
         var receipt = purchase.RequireReceipt();
 
         purchase.DetachReceipt();
@@ -225,7 +226,7 @@ public sealed class ReceiptService(
         long purchaseId,
         CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(purchaseId, cancellationToken);
+        var purchase = await purchases.Require(currentUser.Id, purchaseId, cancellationToken);
         var state = purchase.RequireExtraction();
 
         // Candidates are transient: none held is absence rather than an extraction that produced
@@ -252,7 +253,7 @@ public sealed class ReceiptService(
         IReadOnlyList<ExpenseCommand>? edited = null,
         CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(purchaseId, cancellationToken);
+        var purchase = await purchases.Require(currentUser.Id, purchaseId, cancellationToken);
         var state = purchase.RequireExtraction();
 
         var result = await candidates.FindLatest(purchase.Id, cancellationToken);
@@ -314,7 +315,7 @@ public sealed class ReceiptService(
 
     public async Task DiscardCandidates(long purchaseId, CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(purchaseId, cancellationToken);
+        var purchase = await purchases.Require(currentUser.Id, purchaseId, cancellationToken);
         purchase.RequireExtraction();
 
         // The receipt and the purchase remain: only the suggestion is withdrawn.
@@ -328,7 +329,7 @@ public sealed class ReceiptService(
     /// </summary>
     public async Task<ReceiptView> RerunExtraction(long purchaseId, CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(purchaseId, cancellationToken);
+        var purchase = await purchases.Require(currentUser.Id, purchaseId, cancellationToken);
         purchase.RequireExtraction();
 
         var content = purchase.Receipt is { } receipt
@@ -393,7 +394,7 @@ public sealed class ReceiptService(
     /// </summary>
     private async Task<AlreadyRecordedInvoice?> AlreadyRecorded(string? ikof, CancellationToken cancellationToken)
         => string.IsNullOrWhiteSpace(ikof)
-            || await purchases.FindLatestByInvoiceCode(ikof.Trim(), cancellationToken) is not { } earlier
+            || await purchases.FindLatestByInvoiceCode(currentUser.Id, ikof.Trim(), cancellationToken) is not { } earlier
             ? null
             : new AlreadyRecordedInvoice(earlier.Id, earlier.OccurredAt);
 

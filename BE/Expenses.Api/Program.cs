@@ -79,6 +79,15 @@ if (allowedOrigins.Length == 0)
         CrossOriginAccess.SettingKey);
 }
 
+if (app.Configuration.GetSection(SignIn.AllowedEmailsKey).Exists())
+{
+    // Retired by add-users, and harmless: it grants nothing. Said out loud so a stale deployment
+    // variable is noticed and removed rather than believed (add-users D13).
+    app.Logger.LogWarning(
+        "{SettingKey} is set but no longer used: who may sign in is decided by the users table.",
+        SignIn.AllowedEmailsKey);
+}
+
 if (!signIn.Required)
 {
     app.Logger.LogWarning(
@@ -109,6 +118,9 @@ bool applyMigrations = app.Environment.IsDevelopment()
     || builder.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup");
 
 await app.Services.PrepareExpensesDatabase(applyMigrations);
+
+// After migrating, because the placeholder it claims is created by a migration (add-users D2).
+await app.Services.ClaimFirstAdministrator(signIn.BootstrapAdmin, SignIn.BootstrapAdminKey);
 
 // Mapped after the database is prepared, in the same order Kestrel starts listening in: a probe
 // that answered while migrations were still running would report a host ready that is not.

@@ -225,6 +225,7 @@ public sealed class UnitMatchingTests
         var stored = _ledger.GivenReceiptFile(Jpeg(1));
 
         return _ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred,
             1.00m,
             [Expense.Record("Groceries", 1.00m)],
@@ -233,7 +234,7 @@ public sealed class UnitMatchingTests
     }
 
     private ReceiptService Subject(params IExtractionStep[] steps)
-        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade(steps), _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade(steps), _ledger, _ledger);
 
     private static byte[] Jpeg(byte seed) => [0xFF, 0xD8, 0xFF, seed, 0x01, 0x02];
 }

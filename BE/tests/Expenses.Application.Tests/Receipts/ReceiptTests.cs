@@ -19,7 +19,7 @@ public sealed class ReceiptTests
     private readonly InMemoryLedger _ledger = new();
 
     private ReceiptService Delete
-        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([]), _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([]), _ledger, _ledger);
 
     [Fact]
     public async Task Manual_purchase_has_no_image()
@@ -69,12 +69,14 @@ public sealed class ReceiptTests
 
     private Purchase GivenPurchase(decimal amount = 8.48m)
         => _ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred.AddSeconds(amount == 8.48m ? 0 : 1),
             amount,
             [Expense.Record("Groceries", amount)]));
 
     private Purchase GivenPurchaseWithReceipt(StoredReceiptFile stored, decimal amount = 8.48m)
         => _ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred.AddSeconds(amount == 8.48m ? 0 : 1),
             amount,
             [Expense.Record("Groceries", amount)],

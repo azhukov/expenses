@@ -15,7 +15,7 @@ public sealed class ExportLedgerTests
     private readonly InMemoryLedger _ledger = new();
 
     private PurchaseService Subject
-        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger);
 
     // ---- The ledger can be exported for a chosen range ---------------------
 
@@ -126,6 +126,7 @@ public sealed class ExportLedgerTests
     public async Task A_purchase_with_three_lines()
     {
         var purchase = _ledger.Given(Purchase.Record(
+            userId: 1,
             At(2026, 10, 14, 13, 5),
             12.40m,
             [Expense.Record("Bread", 1.20m), Expense.Record("Milk", 3.20m), Expense.Record("Coffee", 8.00m)]));
@@ -142,6 +143,7 @@ public sealed class ExportLedgerTests
     public async Task Line_detail_is_carried_into_its_row()
     {
         _ledger.Given(Purchase.Record(
+            userId: 1,
             At(2026, 10, 14),
             4.00m,
             [Expense.Record("Apples", 4.00m, quantity: 1.25m, unitPrice: 3.20m, listUnitPrice: 3.60m, discountAmount: 0.50m)]));
@@ -181,6 +183,7 @@ public sealed class ExportLedgerTests
         var kilogram = _ledger.Given(Unit.Create("KG", "Kilogram", "kg", Unit.UnitKind.Mass));
 
         _ledger.Given(Purchase.Record(
+            userId: 1,
             At(2026, 10, 14),
             4.00m,
             [Expense.Record("Apples", 4.00m, unitId: kilogram.Id, categoryId: groceries.Id, categoryRaw: "VOCE", unitRaw: "KGM")],
@@ -198,6 +201,7 @@ public sealed class ExportLedgerTests
     public async Task Unmatched_references_fall_back_to_what_was_printed()
     {
         _ledger.Given(Purchase.Record(
+            userId: 1,
             At(2026, 10, 14),
             4.00m,
             [Expense.Record("Apples", 4.00m, categoryRaw: "VOCE", unitRaw: "KGM")],
@@ -221,6 +225,7 @@ public sealed class ExportLedgerTests
         unit.Deactivate();
 
         _ledger.Given(Purchase.Record(
+            userId: 1,
             At(2026, 10, 14),
             1.00m,
             [Expense.Record("Thing", 1.00m, unitId: unit.Id, categoryId: category.Id)],
@@ -274,6 +279,7 @@ public sealed class ExportLedgerTests
     {
         GivenPurchaseOn(At(2026, 10, 2), 9.00m);
         _ledger.Given(Purchase.Record(
+            userId: 1,
             At(2026, 10, 1),
             6.00m,
             [Expense.Record("Bread", 1.00m), Expense.Record("Milk", 2.00m), Expense.Record("Eggs", 3.00m)]));
@@ -287,5 +293,5 @@ public sealed class ExportLedgerTests
         => new(year, month, day, hour, minute, 0, DateTimeKind.Unspecified);
 
     private Purchase GivenPurchaseOn(DateTime occurredAt, decimal amount)
-        => _ledger.Given(Purchase.Record(occurredAt, amount, [Expense.Record("Line", amount)]));
+        => _ledger.Given(Purchase.Record(userId: 1, occurredAt, amount, [Expense.Record("Line", amount)]));
 }

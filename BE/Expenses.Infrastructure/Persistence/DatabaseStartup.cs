@@ -37,4 +37,56 @@ public static class DatabaseStartup
         // checked with the same urgency as the permanent one.
         TemporaryReceiptFileStore.Verify(scope.ServiceProvider.GetRequiredService<TemporaryReceiptStoreOptions>());
     }
+
+    /// <summary>
+    /// Writes the bootstrap address over the placeholder the <c>AddUsers</c> migration created, while
+    /// the ledger is still unclaimed (add-users D2). Once claimed, the address is ignored: changing the
+    /// setting later must not rename, add or remove anyone. Run by the HTTP host only, after
+    /// migrating; the MCP host never claims, as it never migrates (D15).
+    /// </summary>
+    /// <param name="bootstrapAdmin">The configured address, already checked to be one; null when unset.</param>
+    /// <param name="settingKey">The setting's name, for the failure message.</param>
+    /// <exception cref="InvalidOperationException">The ledger is unclaimed and no address is configured.</exception>
+    public static async Task ClaimFirstAdministrator(
+        this IServiceProvider services,
+        string? bootstrapAdmin,
+        string settingKey,
+        CancellationToken cancellationToken = default)
+    {
+        using var scope = services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<ExpensesDbContext>();
+
+        // A host that does not migrate may start against a database a deployment step has not
+        // migrated yet. There is no placeholder to claim until the migration that makes it has run,
+        // and the next start after it will claim it (D15).
+        var applied = await context.Database.GetAppliedMigrationsAsync(cancellationToken);
+
+        if (!applied.Any(migration => migration.EndsWith("_AddUsers", StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        bool unclaimed = await context.Users.AnyAsync(
+            user => user.Email == BootstrapAdministrator.Placeholder,
+            cancellationToken);
+
+        if (!unclaimed)
+        {
+            return;
+        }
+
+        if (bootstrapAdmin is null)
+        {
+            throw new InvalidOperationException(
+                $"The ledger has no administrator yet and none is configured. Set {settingKey} to the address of its first administrator.");
+        }
+
+        // One statement, guarded by the placeholder itself, so two hosts starting together claim it
+        // once. Lower-cased as every address is stored (D1).
+        await context.Users
+            .Where(user => user.Email == BootstrapAdministrator.Placeholder)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(user => user.Email, bootstrapAdmin.ToLowerInvariant()),
+                cancellationToken);
+    }
 }

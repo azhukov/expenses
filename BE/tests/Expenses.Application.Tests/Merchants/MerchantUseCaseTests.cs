@@ -158,6 +158,7 @@ public sealed class MerchantUseCaseTests
     public async Task Search_finds_an_unmatched_merchant()
     {
         _ledger.Given(Purchase.Record(
+            userId: 1,
             new DateTime(2026, 8, 19, 14, 3, 0, DateTimeKind.Unspecified),
             8.48m,
             [Expense.Record("Groceries", 8.48m)],

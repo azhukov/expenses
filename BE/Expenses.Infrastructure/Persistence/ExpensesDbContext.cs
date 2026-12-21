@@ -19,6 +19,8 @@ public sealed class ExpensesDbContext(DbContextOptions<ExpensesDbContext> option
 
     public DbSet<Merchant> Merchants => Set<Merchant>();
 
+    public DbSet<User> Users => Set<User>();
+
     /// <summary>
     /// Column types are decisions rather than preferences (D10): money is <c>numeric(19,2)</c>,
     /// quantity <c>numeric(12,3)</c>, and <c>occurred_at</c> is <c>timestamp</c> without time zone

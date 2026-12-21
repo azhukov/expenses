@@ -27,6 +27,7 @@ public sealed class SchemaTests(PostgresFixture postgres) : IAsyncLifetime
     public async Task Numeric_precision_round_trips()
     {
         var purchase = Purchase.Record(
+            userId: 1,
             At(1),
             1.06m,
             [Expense.Record(
@@ -55,7 +56,7 @@ public sealed class SchemaTests(PostgresFixture postgres) : IAsyncLifetime
     [Fact]
     public async Task Occurred_at_round_trips_unchanged_and_without_a_kind()
     {
-        long id = await Store(Purchase.Record(At(2), 2.00m, [Expense.Record("Coffee", 2.00m)]));
+        long id = await Store(Purchase.Record(userId: 1, At(2), 2.00m, [Expense.Record("Coffee", 2.00m)]));
 
         await using var reading = postgres.Context();
         var stored = await reading.Purchases.SingleAsync(read => read.Id == id);
@@ -69,10 +70,10 @@ public sealed class SchemaTests(PostgresFixture postgres) : IAsyncLifetime
     public async Task The_unique_index_rejects_a_second_purchase_with_the_same_occurrence_and_amount()
     {
         var occurred = At(3);
-        await Store(Purchase.Record(occurred, 12.40m, [Expense.Record("Lunch", 12.40m)]));
+        await Store(Purchase.Record(userId: 1, occurred, 12.40m, [Expense.Record("Lunch", 12.40m)]));
 
         await using var second = postgres.Context();
-        second.Purchases.Add(Purchase.Record(occurred, 12.40m, [Expense.Record("Lunch", 12.40m)]));
+        second.Purchases.Add(Purchase.Record(userId: 1, occurred, 12.40m, [Expense.Record("Lunch", 12.40m)]));
 
         var error = await Assert.ThrowsAsync<DbUpdateException>(() => second.SaveChangesAsync());
 
@@ -86,9 +87,9 @@ public sealed class SchemaTests(PostgresFixture postgres) : IAsyncLifetime
     public async Task A_differing_amount_at_the_same_occurrence_is_accepted()
     {
         var occurred = At(4);
-        await Store(Purchase.Record(occurred, 12.40m, [Expense.Record("Lunch", 12.40m)]));
+        await Store(Purchase.Record(userId: 1, occurred, 12.40m, [Expense.Record("Lunch", 12.40m)]));
 
-        long second = await Store(Purchase.Record(occurred, 12.50m, [Expense.Record("Lunch", 12.50m)]));
+        long second = await Store(Purchase.Record(userId: 1, occurred, 12.50m, [Expense.Record("Lunch", 12.50m)]));
 
         Assert.True(second > 0);
     }
@@ -117,7 +118,8 @@ public sealed class SchemaTests(PostgresFixture postgres) : IAsyncLifetime
 
     /// <summary>
     /// The receipt columns are set together or not at all: "has a receipt" is one fact rather than
-    /// four independently nullable ones (D11).
+    /// four independently nullable ones (D11). The row has an owner, so that it is the receipt check
+    /// that refuses it rather than the NOT NULL on <c>user_id</c> (add-users).
     /// </summary>
     [Fact]
     public async Task A_partial_receipt_is_rejected_by_the_database()
@@ -125,8 +127,8 @@ public sealed class SchemaTests(PostgresFixture postgres) : IAsyncLifetime
         await using var context = postgres.Context();
 
         var error = await Assert.ThrowsAsync<PostgresException>(() => context.Database.ExecuteSqlRawAsync(
-            "INSERT INTO purchases (occurred_at, amount, receipt_storage_key) "
-            + "VALUES (timestamp '2031-01-01 00:00:00', 1.00, 'ab/cd/abcd.jpg')"));
+            "INSERT INTO purchases (user_id, occurred_at, amount, receipt_storage_key) "
+            + "VALUES ((SELECT min(id) FROM users), timestamp '2031-01-01 00:00:00', 1.00, 'ab/cd/abcd.jpg')"));
 
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
     }
@@ -135,6 +137,7 @@ public sealed class SchemaTests(PostgresFixture postgres) : IAsyncLifetime
     public async Task A_null_discount_and_a_zero_discount_round_trip_as_distinct_states()
     {
         long id = await Store(Purchase.Record(
+            userId: 1,
             At(5),
             3.00m,
             [
@@ -198,6 +201,7 @@ public sealed class SchemaTests(PostgresFixture postgres) : IAsyncLifetime
     /// <summary>A purchase carrying a receipt reference — the file itself is not this test's concern.</summary>
     private static Purchase WithReceipt(DateTime occurred, string storageKey)
         => Purchase.Record(
+            userId: 1,
             occurred,
             4.00m,
             [Expense.Record("Coffee", 4.00m)],

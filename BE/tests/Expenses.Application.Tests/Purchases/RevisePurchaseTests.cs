@@ -25,7 +25,7 @@ public sealed class RevisePurchaseTests
     public RevisePurchaseTests() => _ledger.Given(Unit.Create("PCS", "Piece", "pcs", Unit.UnitKind.Count));
 
     private PurchaseService Subject
-        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger);
 
     private static ExpenseCommand Line(string description, decimal amount)
         => new(description, amount, Quantity: 1m, UnitCode: "PCS");
@@ -106,6 +106,7 @@ public sealed class RevisePurchaseTests
     {
         var merchant = _ledger.Given(Merchant.Create("AROMA", "02440261"));
         var purchase = _ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred,
             12.40m,
             [Expense.Record("Groceries", 12.40m)],
@@ -199,7 +200,7 @@ public sealed class RevisePurchaseTests
     public async Task A_revision_that_loses_the_race_at_save_names_the_winner()
     {
         var b = GivenPurchase(s_occurred.AddHours(1), 12.40m);
-        _ledger.ConcurrentWinner = Purchase.Record(s_occurred, 12.40m, [Expense.Record("Groceries", 12.40m)]);
+        _ledger.ConcurrentWinner = Purchase.Record(userId: 1, s_occurred, 12.40m, [Expense.Record("Groceries", 12.40m)]);
 
         var error = await Assert.ThrowsAsync<ExpensesException>(() => Subject.Update(
             b.Id,
@@ -232,6 +233,7 @@ public sealed class RevisePurchaseTests
         Receipt? receipt = null,
         ExtractionState? extraction = null)
         => _ledger.Given(Purchase.Record(
+            userId: 1,
             occurredAt,
             amount,
             [Expense.Record("Groceries", amount)],

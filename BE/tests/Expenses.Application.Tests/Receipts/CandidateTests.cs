@@ -27,7 +27,7 @@ public sealed class CandidateTests
     public CandidateTests() => _piece = _ledger.Given(Unit.Create("PCS", "Piece", "pcs", Unit.UnitKind.Count));
 
     private ReceiptService Subject
-        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([]), _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([]), _ledger, _ledger);
 
     [Fact]
     public async Task Candidates_do_not_change_the_ledger()
@@ -217,6 +217,7 @@ public sealed class CandidateTests
         var stored = _ledger.GivenReceiptFile(Jpeg(1));
 
         return _ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred,
             amount,
             [Expense.Record("Groceries", amount)],

@@ -15,7 +15,9 @@ public sealed class ExpensesMcpProcess : IAsyncDisposable
 {
     private readonly Process _process;
     private readonly StringBuilder _standardError = new();
+    private readonly StringBuilder _standardOutput = new();
     private readonly Task _drainStandardError;
+    private Task? _drainStandardOutput;
 
     private ExpensesMcpProcess(Process process)
     {
@@ -70,6 +72,41 @@ public sealed class ExpensesMcpProcess : IAsyncDisposable
         return new ExpensesMcpProcess(process);
     }
 
+    /// <summary>What the process wrote to stdout, once <see cref="CaptureStandardOutput"/> has started reading it.</summary>
+    public string StandardOutputText
+    {
+        get
+        {
+            lock (_standardOutput)
+            {
+                return _standardOutput.ToString();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reads stdout in the background, for the HTTP transport, where stdout carries logs rather than
+    /// protocol traffic. Not for stdio: the MCP client reads stdout there.
+    /// </summary>
+    public void CaptureStandardOutput() => _drainStandardOutput ??= DrainAsync(_process.StandardOutput, _standardOutput);
+
+    /// <summary>Whether the process ended within <paramref name="timeout"/>, as one that refuses to start does.</summary>
+    public async Task<bool> Exited(TimeSpan timeout)
+    {
+        try
+        {
+            await _process.WaitForExitAsync().WaitAsync(timeout);
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+
+        // The last lines of stderr may still be in flight once the process is gone.
+        await _drainStandardError;
+        return true;
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (!_process.HasExited)
@@ -79,17 +116,25 @@ public sealed class ExpensesMcpProcess : IAsyncDisposable
 
         await _process.WaitForExitAsync();
         await _drainStandardError;
+
+        if (_drainStandardOutput is not null)
+        {
+            await _drainStandardOutput;
+        }
+
         _process.Dispose();
     }
 
-    private async Task DrainStandardErrorAsync()
+    private Task DrainStandardErrorAsync() => DrainAsync(_process.StandardError, _standardError);
+
+    private static async Task DrainAsync(StreamReader stream, StringBuilder into)
     {
         string? line;
-        while ((line = await _process.StandardError.ReadLineAsync()) is not null)
+        while ((line = await stream.ReadLineAsync()) is not null)
         {
-            lock (_standardError)
+            lock (into)
             {
-                _standardError.AppendLine(line);
+                into.AppendLine(line);
             }
         }
     }

@@ -63,7 +63,7 @@ public sealed class RerunExtractionTests
     [Fact]
     public async Task Re_running_a_purchase_without_a_receipt_is_reported()
     {
-        var purchase = _ledger.Given(Purchase.Record(s_occurred, 8.48m, [Expense.Record("Groceries", 8.48m)]));
+        var purchase = _ledger.Given(Purchase.Record(userId: 1, s_occurred, 8.48m, [Expense.Record("Groceries", 8.48m)]));
 
         var error = await Assert.ThrowsAsync<ExpensesException>(() =>
             Subject().RerunExtraction(purchase.Id));
@@ -87,6 +87,7 @@ public sealed class RerunExtractionTests
         var invoice = FiscalInvoice.Create();
         invoice.RecordPayload(Payload, FiscalInvoice.FiscalSource.SuppliedAtUpload);
         var purchase = _ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred,
             8.48m,
             [Expense.Record("Groceries", 8.48m)],
@@ -119,13 +120,14 @@ public sealed class RerunExtractionTests
     }
 
     private ReceiptService Subject(params IExtractionStep[] steps)
-        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade(steps), _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade(steps), _ledger, _ledger);
 
     private Purchase GivenPurchaseWithReceipt(Purchase.ExtractionState state, string? failureReason = null)
     {
         var stored = _ledger.GivenReceiptFile(Jpeg(1));
 
         return _ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred,
             8.48m,
             [Expense.Record("Groceries", 8.48m)],

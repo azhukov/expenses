@@ -47,6 +47,7 @@ public sealed class McpPurchaseEditingTests(PostgresFixture postgres) : IAsyncLi
                     [$"ConnectionStrings:{ExpensesInfrastructure.ConnectionName}"] = connectionString,
                 })
                 .Build())
+            .AddSingleton<ICurrentUser>(new FixedCurrentUser(TestUsers.First))
             .BuildServiceProvider())
         {
             await services.PrepareExpensesDatabase(applyMigrations: true);
@@ -185,6 +186,7 @@ public sealed class McpPurchaseEditingTests(PostgresFixture postgres) : IAsyncLi
     private async Task<long> GivenRead(DateTime occurredAt, decimal amount, Purchase.ExtractionState state)
     {
         var purchase = Purchase.Record(
+            userId: 1,
             occurredAt,
             amount,
             [Expense.Record("Line", amount)],

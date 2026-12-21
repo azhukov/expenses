@@ -9,7 +9,7 @@ namespace Expenses.Application.Services;
 /// ranked candidates and never a cutoff the backend chose: the caller, normally an assistant, judges
 /// which ones answer its question (D7, D8). Every rule here is validation; the ranking is the port's.
 /// </summary>
-public sealed class ExpenseSearchService(ILedgerSearch search)
+public sealed class ExpenseSearchService(ILedgerSearch search, ICurrentUser currentUser)
 {
     public const int DefaultLimit = 20;
 
@@ -44,7 +44,7 @@ public sealed class ExpenseSearchService(ILedgerSearch search)
 
         RejectInvertedRange(from, to);
 
-        return search.Groups(trimmed, from, to, resolvedLimit, cancellationToken);
+        return search.Groups(currentUser.Id, trimmed, from, to, resolvedLimit, cancellationToken);
     }
 
     /// <summary>
@@ -69,7 +69,7 @@ public sealed class ExpenseSearchService(ILedgerSearch search)
 
         RejectInvertedRange(from, to);
 
-        return search.Lines(named, from, to, cancellationToken);
+        return search.Lines(currentUser.Id, named, from, to, cancellationToken);
     }
 
     /// <summary>

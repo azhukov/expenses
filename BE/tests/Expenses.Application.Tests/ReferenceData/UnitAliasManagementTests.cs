@@ -159,6 +159,7 @@ public sealed class UnitAliasManagementTests
     public async Task Removing_an_alias_leaves_history_unchanged()
     {
         var purchase = _ledger.Given(Purchase.Record(
+            userId: 1,
             new DateTime(2026, 8, 29, 0, 0, 0, DateTimeKind.Unspecified),
             2.50m,
             [Expense.Record("JAJA", 2.50m, unitId: _piece.Id, unitRaw: "kom")]));

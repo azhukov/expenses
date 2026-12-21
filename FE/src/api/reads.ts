@@ -1,5 +1,5 @@
 import { read, readBlob } from './client'
-import type { CategoryView, MerchantView, PurchaseView, UnitView } from './types'
+import type { AccountView, CategoryView, MerchantView, PurchaseView, UnitView } from './types'
 
 /** A range of occurrence dates, as the API's `DateOnly` query parameters: `yyyy-MM-dd`. */
 export interface DateRange {
@@ -98,4 +98,9 @@ export function exportPurchases(range?: DateRange): Promise<Blob> {
  */
 export function getReceiptImage(id: number): Promise<Blob> {
   return readBlob(`/purchases/${id}/receipt/content`, 'image/*')
+}
+
+/** The signed-in user's own account (add-users). */
+export function readMyAccount(): Promise<AccountView> {
+  return read<AccountView>('/me')
 }

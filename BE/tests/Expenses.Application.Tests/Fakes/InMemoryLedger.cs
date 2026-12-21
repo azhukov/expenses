@@ -22,7 +22,8 @@ internal sealed class InMemoryLedger :
     IReceiptImageStore,
     ITemporaryReceiptStore,
     IExtractionCandidateStore,
-    IUnitOfWork
+    IUnitOfWork,
+    ICurrentUser
 {
     private readonly List<Purchase> _purchases = [];
     private readonly List<Purchase> _uncommittedPurchases = [];
@@ -35,7 +36,7 @@ internal sealed class InMemoryLedger :
     private readonly List<Merchant> _merchants = [];
     private readonly List<Merchant> _uncommittedMerchants = [];
     private readonly Dictionary<string, byte[]> _files = [];
-    private readonly Dictionary<Guid, (byte[] Content, DateTimeOffset WrittenAt)> _tempFiles = [];
+    private readonly Dictionary<Guid, (int OwnerId, byte[] Content, DateTimeOffset WrittenAt)> _tempFiles = [];
 
     private readonly Dictionary<long, ExtractionStepResult> _results = [];
     private readonly List<Category> _removedCategories = [];
@@ -114,11 +115,14 @@ internal sealed class InMemoryLedger :
         return new StoredReceiptFile(storageKey, contentType, content.LongLength);
     }
 
-    /// <summary>Seeds a temporary capture directly, as if a prior call to capture had produced it.</summary>
-    public Guid GivenTemporaryCapture(byte[] content, DateTimeOffset? writtenAt = null)
+    /// <summary>
+    /// Seeds a temporary capture directly, as if a prior call to capture had produced it: the current
+    /// user's, unless another owner is named.
+    /// </summary>
+    public Guid GivenTemporaryCapture(byte[] content, DateTimeOffset? writtenAt = null, int? ownerId = null)
     {
         var key = Guid.NewGuid();
-        _tempFiles[key] = (content, writtenAt ?? DateTimeOffset.UtcNow);
+        _tempFiles[key] = (ownerId ?? CurrentUserId, content, writtenAt ?? DateTimeOffset.UtcNow);
 
         return key;
     }
@@ -127,7 +131,22 @@ internal sealed class InMemoryLedger :
 
     public bool HasAnyTemporaryCapture => _tempFiles.Count > 0;
 
+    // ---- ICurrentUser ------------------------------------------------------
+
+    /// <summary>Whom the use cases act as. User 1 unless a test switches to another (add-users D4).</summary>
+    public int CurrentUserId { get; set; } = 1;
+
+    public bool CurrentUserIsAdmin { get; set; } = true;
+
+    int ICurrentUser.Id => CurrentUserId;
+
+    bool ICurrentUser.IsAdmin => CurrentUserIsAdmin;
+
     // ---- IUnitOfWork -------------------------------------------------------
+
+    /// <summary>No database, so nothing to lock: the work simply runs.</summary>
+    public Task<T> InTransaction<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken = default)
+        => work(cancellationToken);
 
     public Task SaveChanges(CancellationToken cancellationToken = default)
     {
@@ -203,23 +222,28 @@ internal sealed class InMemoryLedger :
 
     // ---- IPurchaseRepository ----------------------------------------------
 
-    public Task<Purchase?> FindById(long id, CancellationToken cancellationToken = default)
-        => Task.FromResult(_purchases.SingleOrDefault(purchase => purchase.Id == id));
+    public Task<Purchase?> FindById(int ownerId, long id, CancellationToken cancellationToken = default)
+        => Task.FromResult(_purchases.SingleOrDefault(purchase => purchase.Id == id && purchase.UserId == ownerId));
 
     public Task<Purchase?> FindByOccurrenceAndAmount(
+        int ownerId,
         DateTime occurredAt,
         decimal amount,
         CancellationToken cancellationToken = default)
         => Task.FromResult(_purchases.FirstOrDefault(purchase =>
-            purchase.OccurredAt == occurredAt && purchase.Amount == amount));
+            purchase.UserId == ownerId && purchase.OccurredAt == occurredAt && purchase.Amount == amount));
 
     public Task<Purchase?> FindOtherByOccurrenceAndAmount(
+        int ownerId,
         DateTime occurredAt,
         decimal amount,
         long exceptId,
         CancellationToken cancellationToken = default)
         => Task.FromResult(_purchases.FirstOrDefault(purchase =>
-            purchase.Id != exceptId && purchase.OccurredAt == occurredAt && purchase.Amount == amount));
+            purchase.UserId == ownerId
+            && purchase.Id != exceptId
+            && purchase.OccurredAt == occurredAt
+            && purchase.Amount == amount));
 
     /// <summary>
     /// Byte-identical receipts share one file, so this is what stops one purchase's deletion
@@ -229,17 +253,20 @@ internal sealed class InMemoryLedger :
         => Task.FromResult(_purchases.Count(purchase =>
             purchase.Receipt is { } receipt && receipt.StorageKey == storageKey));
 
-    public Task<Purchase?> FindLatestByInvoiceCode(string ikof, CancellationToken cancellationToken = default)
+    public Task<Purchase?> FindLatestByInvoiceCode(int ownerId, string ikof, CancellationToken cancellationToken = default)
         => Task.FromResult(_purchases
+            .Where(purchase => purchase.UserId == ownerId)
             .Where(purchase => purchase.Fiscal is { } fiscal
                 && (fiscal.FiscalIkofSupplied == ikof || fiscal.FiscalIkofExtracted == ikof))
             .MaxBy(purchase => purchase.OccurredAt));
 
     public Task<IReadOnlyList<Purchase>> List(
+        int ownerId,
         PurchaseListQuery query,
         CancellationToken cancellationToken = default)
     {
         var matching = _purchases
+            .Where(purchase => purchase.UserId == ownerId)
             .Where(purchase => query.From is not { } from
                 || purchase.OccurredAt >= from.ToDateTime(TimeOnly.MinValue))
             .Where(purchase => query.To is not { } to
@@ -255,11 +282,13 @@ internal sealed class InMemoryLedger :
     }
 
     public Task<IReadOnlyList<Purchase>> ListForExport(
+        int ownerId,
         DateOnly? from,
         DateOnly? to,
         CancellationToken cancellationToken = default)
     {
         var matching = _purchases
+            .Where(purchase => purchase.UserId == ownerId)
             .Where(purchase => from is not { } lower
                 || purchase.OccurredAt >= lower.ToDateTime(TimeOnly.MinValue))
             .Where(purchase => to is not { } upper
@@ -279,30 +308,32 @@ internal sealed class InMemoryLedger :
 
     public void Remove(Purchase purchase) => _removedPurchases.Add(purchase);
 
-    public Task<int> Count(CancellationToken cancellationToken = default)
-        => Task.FromResult(_purchases.Count);
+    public Task<int> Count(int ownerId, CancellationToken cancellationToken = default)
+        => Task.FromResult(_purchases.Count(purchase => purchase.UserId == ownerId));
 
     /// <summary>
     /// All or nothing, as the real transaction is. Expense lines, the receipt reference and the fiscal
     /// identity belong to the purchase object, so removing it removes them.
     /// </summary>
-    public Task<PurchaseClearOutcome> DeleteAllIfCountIs(int expected, CancellationToken cancellationToken = default)
+    public Task<PurchaseClearOutcome> DeleteAllIfCountIs(int ownerId, int expected, CancellationToken cancellationToken = default)
     {
-        if (_purchases.Count != expected)
+        var owned = _purchases.Where(purchase => purchase.UserId == ownerId).ToList();
+
+        if (owned.Count != expected)
         {
-            return Task.FromResult(PurchaseClearOutcome.Mismatch(_purchases.Count));
+            return Task.FromResult(PurchaseClearOutcome.Mismatch(owned.Count));
         }
 
         var outcome = new PurchaseClearOutcome(
-            _purchases.Count,
+            owned.Count,
             Deleted: true,
-            [.. _purchases.Select(purchase => purchase.Id)],
-            [.. _purchases
+            [.. owned.Select(purchase => purchase.Id)],
+            [.. owned
                 .Select(purchase => purchase.Receipt?.StorageKey)
                 .OfType<string>()
                 .Distinct(StringComparer.Ordinal)]);
 
-        _purchases.Clear();
+        _purchases.RemoveAll(owned.Contains);
 
         return Task.FromResult(outcome);
     }
@@ -465,29 +496,34 @@ internal sealed class InMemoryLedger :
 
     // ---- ITemporaryReceiptStore ---------------------------------------------
 
-    Task<TemporaryCapture> ITemporaryReceiptStore.Save(byte[] content, CancellationToken cancellationToken)
+    Task<TemporaryCapture> ITemporaryReceiptStore.Save(int ownerId, byte[] content, CancellationToken cancellationToken)
     {
         var key = Guid.NewGuid();
-        _tempFiles[key] = (content, DateTimeOffset.UtcNow);
+        _tempFiles[key] = (ownerId, content, DateTimeOffset.UtcNow);
 
         return Task.FromResult(new TemporaryCapture(key, ContentTypeOf(content)));
     }
 
-    public Task<byte[]?> Read(Guid key, CancellationToken cancellationToken = default)
-        => Task.FromResult(_tempFiles.TryGetValue(key, out var stored) ? stored.Content : null);
+    /// <summary>Another owner's capture is absent, as the real store's per-owner directory makes it.</summary>
+    public Task<byte[]?> Read(int ownerId, Guid key, CancellationToken cancellationToken = default)
+        => Task.FromResult(_tempFiles.TryGetValue(key, out var stored) && stored.OwnerId == ownerId ? stored.Content : null);
 
-    public Task Delete(Guid key, CancellationToken cancellationToken = default)
+    public Task Delete(int ownerId, Guid key, CancellationToken cancellationToken = default)
     {
-        _tempFiles.Remove(key);
+        if (_tempFiles.TryGetValue(key, out var stored) && stored.OwnerId == ownerId)
+        {
+            _tempFiles.Remove(key);
+        }
+
         return Task.CompletedTask;
     }
 
-    public Task<IReadOnlyList<Guid>> ListOlderThan(
+    public Task<IReadOnlyList<StaleCapture>> ListOlderThan(
         DateTimeOffset cutoff,
         CancellationToken cancellationToken = default)
-        => Task.FromResult<IReadOnlyList<Guid>>([.. _tempFiles
+        => Task.FromResult<IReadOnlyList<StaleCapture>>([.. _tempFiles
             .Where(entry => entry.Value.WrittenAt < cutoff)
-            .Select(entry => entry.Key)]);
+            .Select(entry => new StaleCapture(entry.Value.OwnerId, entry.Key))]);
 
     /// <summary>
     /// Stands in for detection from content (7.2), which belongs to the storage adapter. The fake

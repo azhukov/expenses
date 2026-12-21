@@ -29,13 +29,13 @@ public sealed class PurchaseClearStorageTests(PostgresFixture postgres)
     public async Task Count_spans_every_month()
     {
         await using var ledger = await Ledger.Start(postgres, "clear_count");
-        await ledger.Given(Purchase.Record(s_occurred, 1.00m, [Expense.Record("A", 1.00m)]));
-        await ledger.Given(Purchase.Record(s_occurred.AddMonths(-2), 2.00m, [Expense.Record("B", 2.00m)]));
-        await ledger.Given(Purchase.Record(s_occurred.AddYears(-1), 3.00m, [Expense.Record("C", 3.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, s_occurred, 1.00m, [Expense.Record("A", 1.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, s_occurred.AddMonths(-2), 2.00m, [Expense.Record("B", 2.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, s_occurred.AddYears(-1), 3.00m, [Expense.Record("C", 3.00m)]));
 
         using var scope = ledger.Services.CreateScope();
 
-        Assert.Equal(3, await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().Count());
+        Assert.Equal(3, await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().Count(TestUsers.First));
     }
 
     [Fact]
@@ -44,15 +44,17 @@ public sealed class PurchaseClearStorageTests(PostgresFixture postgres)
         await using var ledger = await Ledger.Start(postgres, "clear_populated");
         var shared = new StoredReceiptFile("ab/shared", "image/jpeg", 10);
         var first = await ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred, 3.00m, [Expense.Record("A", 1.00m), Expense.Record("B", 2.00m)], receipt: shared.AsReceipt(), extraction: Purchase.ExtractionState.Extracted));
         var second = await ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred.AddDays(1), 4.00m, [Expense.Record("C", 4.00m)], receipt: shared.AsReceipt(), extraction: Purchase.ExtractionState.Extracted));
-        var third = await ledger.Given(Purchase.Record(s_occurred.AddDays(2), 5.00m, [Expense.Record("D", 5.00m)]));
+        var third = await ledger.Given(Purchase.Record(userId: 1, s_occurred.AddDays(2), 5.00m, [Expense.Record("D", 5.00m)]));
 
         PurchaseClearOutcome outcome;
         using (var scope = ledger.Services.CreateScope())
         {
-            outcome = await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().DeleteAllIfCountIs(3);
+            outcome = await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().DeleteAllIfCountIs(TestUsers.First, 3);
         }
 
         Assert.True(outcome.Deleted);
@@ -67,11 +69,11 @@ public sealed class PurchaseClearStorageTests(PostgresFixture postgres)
     public async Task A_mismatch_deletes_nothing_and_reports_the_count()
     {
         await using var ledger = await Ledger.Start(postgres, "clear_mismatch");
-        await ledger.Given(Purchase.Record(s_occurred, 1.00m, [Expense.Record("A", 1.00m)]));
-        await ledger.Given(Purchase.Record(s_occurred.AddDays(1), 2.00m, [Expense.Record("B", 2.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, s_occurred, 1.00m, [Expense.Record("A", 1.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, s_occurred.AddDays(1), 2.00m, [Expense.Record("B", 2.00m)]));
 
         using var scope = ledger.Services.CreateScope();
-        var outcome = await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().DeleteAllIfCountIs(1);
+        var outcome = await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().DeleteAllIfCountIs(TestUsers.First, 1);
 
         Assert.False(outcome.Deleted);
         Assert.Equal(2, outcome.CountBefore);
@@ -86,6 +88,7 @@ public sealed class PurchaseClearStorageTests(PostgresFixture postgres)
         await using var ledger = await Ledger.Start(postgres, "clear_reference");
         var merchant = await ledger.GivenMerchant(Merchant.Create("AROMA", "02440261"));
         await ledger.Given(Purchase.Record(
+            userId: 1,
             s_occurred, 1.00m, [Expense.Record("A", 1.00m)], merchantId: merchant.Id, merchantRaw: "AROMA"));
 
         long categories = await ledger.Rows("categories");
@@ -94,7 +97,7 @@ public sealed class PurchaseClearStorageTests(PostgresFixture postgres)
 
         using (var scope = ledger.Services.CreateScope())
         {
-            await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().DeleteAllIfCountIs(1);
+            await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().DeleteAllIfCountIs(TestUsers.First, 1);
         }
 
         Assert.Equal(1, await ledger.Rows("merchants"));
@@ -107,16 +110,16 @@ public sealed class PurchaseClearStorageTests(PostgresFixture postgres)
     public async Task A_write_in_flight_when_the_clear_starts_is_counted_not_lost()
     {
         await using var ledger = await Ledger.Start(postgres, "clear_in_flight");
-        await ledger.Given(Purchase.Record(s_occurred, 1.00m, [Expense.Record("A", 1.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, s_occurred, 1.00m, [Expense.Record("A", 1.00m)]));
 
         // Another writer has inserted but not committed, as a Record would be mid-save.
         await using var writer = ledger.Context();
         await using var transaction = await writer.Database.BeginTransactionAsync();
-        writer.Purchases.Add(Purchase.Record(s_occurred.AddDays(1), 2.00m, [Expense.Record("B", 2.00m)]));
+        writer.Purchases.Add(Purchase.Record(userId: 1, s_occurred.AddDays(1), 2.00m, [Expense.Record("B", 2.00m)]));
         await writer.SaveChangesAsync();
 
         using var scope = ledger.Services.CreateScope();
-        var clearing = scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().DeleteAllIfCountIs(1);
+        var clearing = scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().DeleteAllIfCountIs(TestUsers.First, 1);
 
         await Task.Delay(TimeSpan.FromMilliseconds(500));
         Assert.False(clearing.IsCompleted, "The clear must wait for the in-flight write rather than count around it.");
@@ -133,7 +136,7 @@ public sealed class PurchaseClearStorageTests(PostgresFixture postgres)
     public async Task An_interrupted_clear_deletes_nothing()
     {
         await using var ledger = await Ledger.Start(postgres, "clear_interrupted");
-        await ledger.Given(Purchase.Record(s_occurred, 1.00m, [Expense.Record("A", 1.00m)]));
+        await ledger.Given(Purchase.Record(userId: 1, s_occurred, 1.00m, [Expense.Record("A", 1.00m)]));
 
         // Hold a conflicting lock so the clear is in progress, inside its transaction, when it is cancelled.
         await using var blocker = ledger.Context();
@@ -144,7 +147,7 @@ public sealed class PurchaseClearStorageTests(PostgresFixture postgres)
         using (var scope = ledger.Services.CreateScope())
         {
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().DeleteAllIfCountIs(1, cancellation.Token));
+                scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().DeleteAllIfCountIs(TestUsers.First, 1, cancellation.Token));
         }
 
         await transaction.RollbackAsync();
@@ -169,6 +172,7 @@ public sealed class PurchaseClearStorageTests(PostgresFixture postgres)
                         [$"ConnectionStrings:{ExpensesInfrastructure.ConnectionName}"] = connectionString,
                     })
                     .Build())
+                .AddSingleton<ICurrentUser>(new FixedCurrentUser(TestUsers.First))
                 .BuildServiceProvider();
 
             await services.PrepareExpensesDatabase(applyMigrations: true);

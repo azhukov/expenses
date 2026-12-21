@@ -16,13 +16,19 @@ if (transport == "http")
     web.Services.AddExpensesInfrastructure(web.Configuration);
     web.Services.AddExpensesMcpServer().WithHttpTransport();
 
+    // Every request carries a user's MCP key; without one the ledger would be open to anyone who can
+    // reach the port (add-users D9).
+    web.Services.AddMcpKeyAuthentication();
+
     var hosted = web.Build();
 
     // Never migrates: this host is a second process against the same database, and two hosts
     // migrating on startup would race (D15).
     await hosted.Services.PrepareExpensesDatabase(applyMigrations: false);
 
-    hosted.MapMcp();
+    hosted.UseAuthentication();
+    hosted.UseAuthorization();
+    hosted.MapMcp().RequireAuthorization();
 
     hosted.Logger.LogInformation("Expenses.Mcp starting (http transport).");
 
@@ -58,6 +64,10 @@ builder.Services.AddExpensesMcpServer().WithStdioServerTransport();
 var host = builder.Build();
 
 await host.Services.PrepareExpensesDatabase(applyMigrations: false);
+
+// Before serving anything: a stdio host acts as the one user whose key it was given, and refuses to
+// start without a key that belongs to someone (add-users D9).
+await host.Services.RequireKeyAtStartup(builder.Configuration);
 
 host.Services.GetRequiredService<ILoggerFactory>()
     .CreateLogger("Expenses.Mcp")

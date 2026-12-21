@@ -18,6 +18,7 @@ public sealed class PurchaseRevisionTests
 
     private static Purchase Manual(decimal amount = 12.40m, long? merchantId = null, string? merchantRaw = null)
         => Purchase.Record(
+            userId: 1,
             s_occurred,
             amount,
             [Expense.Record("Lunch", amount: amount)],
@@ -30,6 +31,7 @@ public sealed class PurchaseRevisionTests
         invoice.RecordPayload(Payload, FiscalSource.SuppliedAtUpload);
 
         return Purchase.Record(
+            userId: 1,
             s_occurred,
             amount: 12.40m,
             [Expense.Record("Lunch", amount: 12.40m)],

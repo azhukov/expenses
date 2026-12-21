@@ -8,6 +8,7 @@ import type { UnitView } from '../api/types'
 import { addUnitAlias, removeUnitAlias } from '../api/writes'
 import { useSignIn } from '../auth/useSignIn'
 import { ClearLedgerDialog } from '../components/ClearLedgerDialog'
+import { McpKeyPanel } from '../components/McpKeyPanel'
 
 import styles from './Settings.module.css'
 
@@ -18,12 +19,14 @@ function messageOf(error: unknown): string {
 /**
  * The settings screen: the things that are changed rarely and on purpose, kept off the home screen
  * so that it stays a launcher for capture (receipt-design-identity, D7). The unit aliases, the ledger
- * as a whole, and — where the client signs in — the account (add-google-sign-in).
+ * as a whole, the key an assistant uses (add-users), and — where the client signs in — the account
+ * (add-google-sign-in).
  */
 export function Settings() {
   const unitsId = useId()
   const ledgerId = useId()
   const accountId = useId()
+  const mcpKeyId = useId()
   const { signIn, state } = useSignIn()
 
   return (
@@ -49,6 +52,13 @@ export function Settings() {
           </button>
         </section>
       ) : null}
+
+      <section className={styles.section} aria-labelledby={mcpKeyId}>
+        <h2 id={mcpKeyId} className={styles.heading}>
+          MCP key
+        </h2>
+        <McpKeyPanel />
+      </section>
 
       <section className={styles.section} aria-labelledby={unitsId}>
         <h2 id={unitsId} className={styles.heading}>

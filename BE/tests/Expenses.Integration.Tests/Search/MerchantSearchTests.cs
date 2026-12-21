@@ -73,6 +73,7 @@ public sealed class MerchantSearchTests(PostgresFixture postgres) : IAsyncLifeti
     {
         using var scope = _services.CreateScope();
         var purchase = Purchase.Record(
+            userId: 1,
             s_occurred.AddMinutes(Interlocked.Increment(ref s_sequence)),
             5.60m,
             [Expense.Record("Brufen 400mg", 5.60m)],

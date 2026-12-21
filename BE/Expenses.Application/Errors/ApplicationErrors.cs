@@ -93,4 +93,20 @@ public static class ApplicationErrors
 
     public const string ExtractionCandidatesNotFound = "extraction.candidates_not_found";
     public const string ExtractionNotAttempted = "extraction.not_attempted";
+
+    // Users and their MCP keys (add-users D11).
+    public const string UserNotFound = "user.not_found";
+    public const string UserEmailInvalid = "user.email_invalid";
+    public const string UserExists = "user.exists";
+    public const string UserOwnsPurchases = "user.owns_purchases";
+    public const string UserLastAdministrator = "user.last_administrator";
+
+    /// <summary>
+    /// A signed-in user asking for something only an administrator may do. Distinct from the refusal
+    /// of an address that may not use the ledger at all, which the client reports quite differently.
+    /// </summary>
+    public const string NotAdministrator = "auth.not_administrator";
+
+    /// <summary>An MCP call whose key belongs to nobody, or no longer does since it was regenerated.</summary>
+    public const string McpKeyInvalid = "auth.mcp_key_invalid";
 }

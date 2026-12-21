@@ -8,6 +8,12 @@ namespace Expenses.Application.Interfaces;
 /// through the one definition of a normalised text (D2). When the embedder is unavailable it ranks by
 /// spelling alone and says nothing about it: that is a degraded answer, not a failure.
 /// </summary>
+/// <remarks>
+/// Expense searches see one owner's lines only: the owner is a predicate in the SQL here, so it is a
+/// parameter of each method rather than something an implementation could forget (add-users D5).
+/// Category search is not scoped, since categories are shared, and neither are the stored embeddings,
+/// a cache keyed by text that is only joined after the owner's lines are chosen (D8).
+/// </remarks>
 public interface ILedgerSearch
 {
     /// <summary>
@@ -16,6 +22,7 @@ public interface ILedgerSearch
     /// counts, totals and dates cover only the range (D8).
     /// </summary>
     Task<IReadOnlyList<ExpenseGroupView>> Groups(
+        int ownerId,
         string query,
         DateOnly? from,
         DateOnly? to,
@@ -27,6 +34,7 @@ public interface ILedgerSearch
     /// within the inclusive date range, oldest first.
     /// </summary>
     Task<IReadOnlyList<ExpenseLineView>> Lines(
+        int ownerId,
         IReadOnlyList<string> texts,
         DateOnly? from,
         DateOnly? to,

@@ -15,6 +15,7 @@ internal sealed class RecordingLedgerSearch : ILedgerSearch
     public int? LastLimit { get; private set; }
 
     public Task<IReadOnlyList<ExpenseGroupView>> Groups(
+        int ownerId,
         string query,
         DateOnly? from,
         DateOnly? to,
@@ -28,6 +29,7 @@ internal sealed class RecordingLedgerSearch : ILedgerSearch
     }
 
     public Task<IReadOnlyList<ExpenseLineView>> Lines(
+        int ownerId,
         IReadOnlyList<string> texts,
         DateOnly? from,
         DateOnly? to,

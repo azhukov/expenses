@@ -18,12 +18,19 @@ public sealed record PurchaseListQuery(
 /// <see cref="Purchase"/> is the only aggregate root, so it is the only entity with a
 /// repository (D2).
 /// </summary>
+/// <remarks>
+/// Every method that reads or writes particular purchases takes the owner whose purchases it may
+/// see, explicitly, so that a query which forgets the owner does not compile rather than leaking
+/// (add-users D5). Another user's purchase is simply not there: it reads as not found, never as
+/// forbidden (D6). <see cref="CountByReceiptStorageKey"/> alone spans every owner, on purpose (D8).
+/// </remarks>
 public interface IPurchaseRepository
 {
-    Task<Purchase?> FindById(long id, CancellationToken cancellationToken = default);
+    Task<Purchase?> FindById(int ownerId, long id, CancellationToken cancellationToken = default);
 
-    /// <summary>The fast path of the duplicate guard (D4).</summary>
+    /// <summary>The fast path of the duplicate guard (D4), within one owner's purchases (add-users D7).</summary>
     Task<Purchase?> FindByOccurrenceAndAmount(
+        int ownerId,
         DateTime occurredAt,
         decimal amount,
         CancellationToken cancellationToken = default);
@@ -34,6 +41,7 @@ public interface IPurchaseRepository
     /// (add-purchase-review-and-edit, D3).
     /// </summary>
     Task<Purchase?> FindOtherByOccurrenceAndAmount(
+        int ownerId,
         DateTime occurredAt,
         decimal amount,
         long exceptId,
@@ -42,7 +50,8 @@ public interface IPurchaseRepository
     /// <summary>
     /// How many purchases carry a receipt stored under this key. The store is content-addressed, so
     /// byte-identical receipts share one file, and deleting one purchase's receipt must not delete a
-    /// file another is still showing (D11).
+    /// file another is still showing (D11). Across every owner: two users can photograph the same
+    /// receipt, and one's deletion must not take the other's image (add-users D8).
     /// </summary>
     Task<int> CountByReceiptStorageKey(string storageKey, CancellationToken cancellationToken = default);
 
@@ -51,10 +60,10 @@ public interface IPurchaseRepository
     /// code, supplied or extracted, compared exactly. Null where none does. Asked at every capture so
     /// that a receipt scanned twice is warned about rather than silently recorded twice (D39).
     /// </summary>
-    Task<Purchase?> FindLatestByInvoiceCode(string ikof, CancellationToken cancellationToken = default);
+    Task<Purchase?> FindLatestByInvoiceCode(int ownerId, string ikof, CancellationToken cancellationToken = default);
 
     /// <summary>Most recent first, paged. Ordering belongs here because the database does it.</summary>
-    Task<IReadOnlyList<Purchase>> List(PurchaseListQuery query, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<Purchase>> List(int ownerId, PurchaseListQuery query, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Every purchase in an inclusive occurrence date range, unpaged, with its expenses: oldest first,
@@ -63,6 +72,7 @@ public interface IPurchaseRepository
     /// <see cref="List"/> with a large page (D2 of add-csv-export).
     /// </summary>
     Task<IReadOnlyList<Purchase>> ListForExport(
+        int ownerId,
         DateOnly? from,
         DateOnly? to,
         CancellationToken cancellationToken = default);
@@ -75,17 +85,17 @@ public interface IPurchaseRepository
     /// </summary>
     void Remove(Purchase purchase);
 
-    /// <summary>How many purchases the ledger holds, across every date.</summary>
-    Task<int> Count(CancellationToken cancellationToken = default);
+    /// <summary>How many purchases the owner holds, across every date.</summary>
+    Task<int> Count(int ownerId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Deletes every purchase, with its expense lines, receipt reference and fiscal identity, but only
-    /// when the ledger holds exactly <paramref name="expected"/> of them. The count and the delete are
+    /// Deletes every purchase of the owner, with its expense lines, receipt reference and fiscal
+    /// identity, but only when the owner holds exactly <paramref name="expected"/> of them. The count and the delete are
     /// one transaction that no other write can interleave with, so a purchase recorded after the
     /// caller counted is never deleted unseen. On a mismatch nothing is deleted and the outcome
     /// carries the count found. This is the one write that commits on its own rather than through
     /// <see cref="IUnitOfWork"/>, because the bulk delete bypasses tracking and the lock has to
     /// cover the count (D2 of add-clear-all-expenses).
     /// </summary>
-    Task<PurchaseClearOutcome> DeleteAllIfCountIs(int expected, CancellationToken cancellationToken = default);
+    Task<PurchaseClearOutcome> DeleteAllIfCountIs(int ownerId, int expected, CancellationToken cancellationToken = default);
 }

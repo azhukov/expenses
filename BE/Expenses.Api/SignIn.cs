@@ -1,3 +1,4 @@
+using Expenses.Application.Interfaces;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
@@ -5,8 +6,8 @@ using Microsoft.IdentityModel.Tokens;
 namespace Expenses.Api;
 
 /// <summary>
-/// Who may use the HTTP interface: a request must carry a Google ID token for an allowed address
-/// (add-google-sign-in). This file reads and validates the settings; the host refuses to start on
+/// Who may use the HTTP interface: a request must carry a Google ID token for the address of a user
+/// (add-google-sign-in, add-users). This file reads and validates the settings; the host refuses to start on
 /// anything it cannot use, because a sign-in setting that silently fell back to "open" would
 /// reopen a public ledger.
 /// </summary>
@@ -16,7 +17,14 @@ public static class SignIn
 
     public const string ClientIdKey = "Authentication:Google:ClientId";
 
+    /// <summary>
+    /// Retired by add-users: who may sign in is the users table now. Still named so that a host
+    /// started with it can say it is ignored, rather than leave an operator believing it grants
+    /// anything (add-users D13).
+    /// </summary>
     public const string AllowedEmailsKey = "Authentication:AllowedEmails";
+
+    public const string BootstrapAdminKey = "Authentication:BootstrapAdmin";
 
     /// <summary>Where Google publishes its discovery document and the keys it signs ID tokens with.</summary>
     public const string GoogleAuthority = "https://accounts.google.com";
@@ -39,20 +47,32 @@ public static class SignIn
     /// never turns sign-in off (D3).
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    /// The mode is unknown; sign-in is off outside Development; or sign-in is required and the
-    /// client ID is missing, no address is allowed, or an allowed entry is not an email address.
-    /// The message names the setting or value at fault.
+    /// The mode is unknown; sign-in is off outside Development; sign-in is required and the client ID
+    /// is missing; or the bootstrap administrator is not an email address. The message names the
+    /// setting or value at fault.
     /// </exception>
     public static SignInSettings Read(IConfiguration configuration, IHostEnvironment environment)
     {
         string mode = configuration[ModeKey] is { Length: > 0 } configured ? configured : GoogleMode;
+
+        // Checked in every mode and before anything else: a mistyped address must stop the host even
+        // on a ledger that is already claimed and would never use it (add-users D13).
+        string? bootstrapAdmin = configuration[BootstrapAdminKey]?.Trim() is { Length: > 0 } bootstrap
+            ? bootstrap
+            : null;
+
+        if (bootstrapAdmin is not null && !IsEmailAddress(bootstrapAdmin))
+        {
+            throw new InvalidOperationException(
+                $"'{bootstrapAdmin}' under {BootstrapAdminKey} is not an email address.");
+        }
 
         if (string.Equals(mode, OffMode, StringComparison.OrdinalIgnoreCase))
         {
             // Judged against the host's environment rather than a second setting, so that no single
             // variable can open a deployed host (D3).
             return environment.IsDevelopment()
-                ? new SignInSettings(Required: false, ClientId: string.Empty, AllowedEmails: [])
+                ? new SignInSettings(Required: false, ClientId: string.Empty, bootstrapAdmin)
                 : throw new InvalidOperationException(
                     $"{ModeKey} is '{mode}', but sign-in can be switched off only in Development. This host runs in the '{environment.EnvironmentName}' environment.");
         }
@@ -71,29 +91,12 @@ public static class SignIn
                 $"Sign-in is required and no Google OAuth client ID is configured. Set {ClientIdKey}.");
         }
 
-        string[] allowed = [.. configuration.GetSection(AllowedEmailsKey).Get<string[]>() ?? []];
-
-        if (allowed.Length == 0)
-        {
-            throw new InvalidOperationException(
-                $"Sign-in is required and no email address is allowed in. Set {AllowedEmailsKey} (for example {AllowedEmailsKey}:0 or Authentication__AllowedEmails__0).");
-        }
-
-        foreach (string entry in allowed)
-        {
-            if (!IsEmailAddress(entry))
-            {
-                throw new InvalidOperationException(
-                    $"'{entry}' under {AllowedEmailsKey} is not an email address.");
-            }
-        }
-
-        return new SignInSettings(Required: true, clientId, allowed);
+        return new SignInSettings(Required: true, clientId, bootstrapAdmin);
     }
 
     /// <summary>
-    /// Registers Google ID token validation and a fallback policy that admits only allowed addresses
-    /// (add-google-sign-in D1). Nothing is registered when sign-in is off.
+    /// Registers whom a request acts as, and, when sign-in is required, Google ID token validation and
+    /// a fallback policy that admits only the addresses of users (add-google-sign-in D1, add-users D4).
     /// </summary>
     /// <remarks>
     /// The two refusals differ on purpose. A token that is not Google's, not for this client, expired,
@@ -103,12 +106,13 @@ public static class SignIn
     /// </remarks>
     public static IServiceCollection AddExpensesSignIn(this IServiceCollection services, SignInSettings settings)
     {
+        services.AddScoped<ApiCurrentUser>();
+        services.AddScoped<ICurrentUser>(provider => provider.GetRequiredService<ApiCurrentUser>());
+
         if (!settings.Required)
         {
             return services;
         }
-
-        var allowed = new HashSet<string>(settings.AllowedEmails, StringComparer.OrdinalIgnoreCase);
 
         services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -161,22 +165,41 @@ public static class SignIn
         // The fallback policy, so an endpoint added later is protected without anyone remembering an
         // attribute; the health probes opt out explicitly.
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, SignInRefusals>();
+        services.AddScoped<IAuthorizationHandler, RegisteredUserHandler>();
         services.AddAuthorizationBuilder().SetFallbackPolicy(new AuthorizationPolicyBuilder(JwtBearerDefaults.AuthenticationScheme)
             .RequireAuthenticatedUser()
-            .RequireAssertion(context => context.User.FindFirst("email")?.Value is { } email && allowed.Contains(email))
+            .AddRequirements(new RegisteredUserRequirement())
             .Build());
 
         return services;
     }
 
     /// <summary>Authentication then authorization, when sign-in is required.</summary>
+    /// <remarks>
+    /// With sign-in switched off (Development only), every request acts as the first administrator
+    /// instead (add-users D4). When there is none, nothing is established, and a use case that needs
+    /// a user fails rather than acting as someone arbitrary.
+    /// </remarks>
     public static WebApplication UseExpensesSignIn(this WebApplication app, SignInSettings settings)
     {
         if (settings.Required)
         {
             app.UseAuthentication();
             app.UseAuthorization();
+            return app;
         }
+
+        app.Use(async (context, next) =>
+        {
+            var services = context.RequestServices;
+
+            if (await services.GetRequiredService<IUserRepository>().FindFirstAdministrator(context.RequestAborted) is { } first)
+            {
+                services.GetRequiredService<ApiCurrentUser>().Establish(first);
+            }
+
+            await next(context);
+        });
 
         return app;
     }
