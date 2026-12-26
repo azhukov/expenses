@@ -313,6 +313,11 @@ describe('The user can see who is signed in and sign out', () => {
   })
 
   it('the account comes first', async () => {
+    vi.mocked(readMyAccount).mockResolvedValue({
+      email: 'owner@example.com',
+      isAdmin: false,
+      hasMcpKey: false,
+    })
     list.mockResolvedValue([piece])
     renderSignedIn(new FakeGoogle())
 
@@ -320,6 +325,7 @@ describe('The user can see who is signed in and sign out', () => {
       heading => heading.textContent,
     )
     // The MCP key sits right after the account it belongs to (add-users); the account stays first.
+    // The users section is an administrator's, and this one is not (add-users-screen).
     expect(headings).toEqual(['Account', 'MCP key', 'Units', 'Ledger'])
   })
 
@@ -341,5 +347,33 @@ describe('The user can see who is signed in and sign out', () => {
 
     await sectionOf('Units')
     expect(screen.queryByRole('region', { name: /^account/i })).not.toBeInTheDocument()
+  })
+})
+
+describe('Administrators reach a users screen from settings', () => {
+  it('An administrator is offered the users screen', async () => {
+    renderSettings()
+
+    const users = await sectionOf('Users')
+
+    expect(within(users).getByRole('link', { name: /manage users/i })).toHaveAttribute(
+      'href',
+      '/settings/users',
+    )
+  })
+
+  it('Another user is not offered it', async () => {
+    vi.mocked(readMyAccount).mockResolvedValue({
+      email: 'friend@example.com',
+      isAdmin: false,
+      hasMcpKey: false,
+    })
+    renderSettings()
+
+    // The panel states this only once the account has been read.
+    expect(await screen.findByText(/no mcp key yet/i)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /manage users/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Units' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Ledger' })).toBeInTheDocument()
   })
 })

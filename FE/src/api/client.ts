@@ -33,6 +33,9 @@ export class LedgerError extends Error {
   }
 }
 
+/** The ledger's code for a user who may use the ledger but not manage its users. */
+export const NOT_ADMINISTRATOR = 'auth.not_administrator'
+
 declare global {
   interface Window {
     /** Set by `/config.js`, which the server serving the client writes from its own environment. */
@@ -143,7 +146,9 @@ export async function send<T>(path: string, body: unknown, init?: RequestInit): 
  * - The held token, if any, travels as a bearer credential.
  * - A 401 asks sign-in for a new token, silently first and then from the user over the current
  *   screen, and repeats the request once with the same body. A second 401 ends the session.
- * - A 403 tells sign-in that this account may not use the ledger. It is not repeated.
+ * - A 403 tells sign-in that this account may not use the ledger (`auth.forbidden`), unless it is
+ *   `auth.not_administrator`: that user may use the ledger and stays signed in, but may not manage
+ *   users (add-users-screen D3). Neither is repeated.
  * - A 401 where the client signs in no-one is reported as missing configuration, because no amount
  *   of retrying will fix it.
  */
@@ -173,7 +178,12 @@ export async function ledgerFetch(path: string, init: RequestInit): Promise<Resp
     }
   }
 
-  if (response.status === 403 && session) {
+  // Read from a clone: the caller still reads the body to report the failure.
+  if (
+    response.status === 403 &&
+    session &&
+    (await failureOf(response.clone())).code !== NOT_ADMINISTRATOR
+  ) {
     session.forbidden()
   }
 

@@ -7,6 +7,7 @@ import type {
   PurchaseView,
   McpKeyView,
   UnitView,
+  UserView,
 } from './types'
 
 /**
@@ -218,4 +219,29 @@ export async function clearLedger(expectedCount: number): Promise<number> {
  */
 export function regenerateMcpKey(): Promise<McpKeyView> {
   return send<McpKeyView>('/me/mcp-key', {})
+}
+
+/** Admits an email address as a user who is not an administrator (add-users). */
+export function addUser(email: string): Promise<UserView> {
+  return send<UserView>('/users', { email })
+}
+
+/** Grants or revokes administrator, answering with the user as the ledger now holds them. */
+export function setAdministrator(id: number, isAdmin: boolean): Promise<UserView> {
+  return send<UserView>(`/users/${id}/admin`, { isAdmin }, { method: 'PUT' })
+}
+
+/**
+ * Deletes a user. Not through {@link send}: a delete answers with no body. A user who owns purchases
+ * is refused with `user.owns_purchases`.
+ */
+export async function deleteUser(id: number): Promise<void> {
+  const response = await ledgerFetch(`/users/${id}`, {
+    method: 'DELETE',
+    headers: { accept: 'application/json' },
+  })
+
+  if (!response.ok) {
+    throw await failureOf(response)
+  }
 }

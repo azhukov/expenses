@@ -1,0 +1,30 @@
+/* Sending or copying one person's invitation (add-users-screen). */
+.invitation {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.action {
+  composes: button button-quiet from global;
+}
+
+.failure {
+  color: var(--colour-failure);
+}
+
+.text {
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--colour-line);
+  border-radius: var(--radius);
+  background: var(--colour-page);
+  color: var(--colour-ink);
+  font: inherit;
+}

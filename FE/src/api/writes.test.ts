@@ -3,13 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LedgerError } from './client'
 import {
   addUnitAlias,
+  addUser,
   captureFiscal,
   captureReceipt,
   clearLedger,
   deletePurchase,
+  deleteUser,
   markPurchaseReviewed,
   recordPurchase,
   removeUnitAlias,
+  setAdministrator,
   updatePurchase,
 } from './writes'
 
@@ -449,5 +452,68 @@ describe('Accepting a purchase as it stands', () => {
     const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(path).toBe('http://ledger.test:9000/purchases/42/reviewed')
     expect(init.method).toBe('POST')
+  })
+})
+
+describe('Managing users', () => {
+  const friend = { id: 2, email: 'friend@example.com', isAdmin: false, hasMcpKey: false }
+
+  function request() {
+    const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+
+    return { path, method: init.method, body: init.body }
+  }
+
+  it('adds a user by email address', async () => {
+    respondWith(friend, { ok: true, status: 201 })
+
+    await expect(addUser('friend@example.com')).resolves.toEqual(friend)
+
+    expect(request()).toEqual({
+      path: 'http://ledger.test:9000/users',
+      method: 'POST',
+      body: JSON.stringify({ email: 'friend@example.com' }),
+    })
+  })
+
+  it('sets whether a user is an administrator', async () => {
+    respondWith({ ...friend, isAdmin: true }, { ok: true, status: 200 })
+
+    await expect(setAdministrator(2, true)).resolves.toEqual({ ...friend, isAdmin: true })
+
+    expect(request()).toEqual({
+      path: 'http://ledger.test:9000/users/2/admin',
+      method: 'PUT',
+      body: JSON.stringify({ isAdmin: true }),
+    })
+  })
+
+  it('deletes a user and expects no body back', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 204,
+      json: async () => Promise.reject(new Error('no body')),
+    })
+
+    await expect(deleteUser(2)).resolves.toBeUndefined()
+
+    expect(request()).toMatchObject({
+      path: 'http://ledger.test:9000/users/2',
+      method: 'DELETE',
+    })
+  })
+
+  it.each([
+    ['adding', () => addUser('friend@example.com'), 'user.exists'],
+    ['setting administrator', () => setAdministrator(2, false), 'user.last_administrator'],
+    ['deleting', () => deleteUser(2), 'user.owns_purchases'],
+  ])("surfaces the ledger's own words when %s is rejected", async (_, act, code) => {
+    respondWith({ code, message: 'Refused, and why.', fields: {} }, { ok: false, status: 409 })
+
+    const failure = (await act().catch((error: unknown) => error)) as LedgerError
+
+    expect(failure).toBeInstanceOf(LedgerError)
+    expect(failure.code).toBe(code)
+    expect(failure.message).toBe('Refused, and why.')
   })
 })

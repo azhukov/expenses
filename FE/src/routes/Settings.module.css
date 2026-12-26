@@ -143,3 +143,9 @@
   composes: button button-quiet from global;
   align-self: flex-start;
 }
+
+/* An administrator's way to the users screen (add-users-screen). */
+.manage {
+  composes: button button-quiet from global;
+  align-self: flex-start;
+}

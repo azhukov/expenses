@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { LedgerError } from './client'
 import {
   countPurchases,
   exportPurchases,
@@ -10,6 +11,7 @@ import {
   listPurchases,
   listPurchasesNeedingReview,
   listUnits,
+  listUsers,
 } from './reads'
 
 const fetchMock = vi.fn()
@@ -140,5 +142,35 @@ describe('The receipt image is loaded with the token', () => {
 
     await expect(getReceiptImage(42)).resolves.toBe(image)
     expect(requestedPath()).toBe('http://ledger.test:9000/purchases/42/receipt/content')
+  })
+})
+
+describe('Listing the users', () => {
+  const users = [{ id: 1, email: 'owner@example.com', isAdmin: true, hasMcpKey: false }]
+
+  it('asks for every user', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => users })
+
+    await expect(listUsers()).resolves.toEqual(users)
+
+    expect(requestedPath()).toBe('http://ledger.test:9000/users')
+  })
+
+  it("surfaces the ledger's own refusal", async () => {
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: async () => ({
+        code: 'auth.not_administrator',
+        message: 'Only an administrator may manage users.',
+        fields: {},
+      }),
+    })
+
+    const failure = (await listUsers().catch((error: unknown) => error)) as LedgerError
+
+    expect(failure).toBeInstanceOf(LedgerError)
+    expect(failure.code).toBe('auth.not_administrator')
+    expect(failure.message).toBe('Only an administrator may manage users.')
   })
 })

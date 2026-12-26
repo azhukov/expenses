@@ -1,5 +1,7 @@
-import { type QueryClient, useQuery } from '@tanstack/react-query'
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback } from 'react'
 
+import { LedgerError, NOT_ADMINISTRATOR } from './client'
 import {
   countPurchases,
   readMyAccount,
@@ -9,8 +11,10 @@ import {
   listPurchases,
   listPurchasesNeedingReview,
   listUnits,
+  listUsers,
   type DateRange,
 } from './reads'
+import type { AccountView } from './types'
 
 const HOUR = 60 * 60 * 1000
 
@@ -27,6 +31,8 @@ export const queryKeys = {
   units: ['units'] as const,
   /** The signed-in user's own account: whether they hold an MCP key, never the key (add-users). */
   account: ['account'] as const,
+  /** Every user of the ledger, which only an administrator may read (add-users-screen). */
+  users: ['users'] as const,
 }
 
 /**
@@ -80,6 +86,47 @@ export function useMyAccount() {
     queryFn: readMyAccount,
     staleTime: 0,
   })
+}
+
+/**
+ * Every user, asked for only once the reader is known to be an administrator, so that nobody else's
+ * screen sends a request the ledger would refuse (add-users-screen D2).
+ */
+export function useUsers(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.users,
+    queryFn: listUsers,
+    staleTime: 0,
+    enabled,
+  })
+}
+
+/**
+ * What to do with a failure to read or manage users: answers whether it means the reader is no longer
+ * an administrator, and if so corrects the held account and drops the users (add-users-screen D3).
+ * The account is corrected at once, on the ledger's word, and then read again, so that the users
+ * are gone from the screen even where that reading fails.
+ */
+export function useLostAdministrator() {
+  const client = useQueryClient()
+
+  return useCallback(
+    (error: unknown): boolean => {
+      if (!(error instanceof LedgerError) || error.code !== NOT_ADMINISTRATOR) {
+        return false
+      }
+
+      client.setQueryData<AccountView>(
+        queryKeys.account,
+        account => account && { ...account, isAdmin: false },
+      )
+      client.removeQueries({ queryKey: queryKeys.users })
+      void client.invalidateQueries({ queryKey: queryKeys.account })
+
+      return true
+    },
+    [client],
+  )
 }
 
 export function usePurchaseCount() {

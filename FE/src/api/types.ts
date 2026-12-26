@@ -281,3 +281,11 @@ export interface AccountView {
 export interface McpKeyView {
   key: string
 }
+
+/** A user as an administrator sees one (add-users). */
+export interface UserView {
+  id: number
+  email: string
+  isAdmin: boolean
+  hasMcpKey: boolean
+}

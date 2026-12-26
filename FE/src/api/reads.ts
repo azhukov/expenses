@@ -1,5 +1,12 @@
 import { read, readBlob } from './client'
-import type { AccountView, CategoryView, MerchantView, PurchaseView, UnitView } from './types'
+import type {
+  AccountView,
+  CategoryView,
+  MerchantView,
+  PurchaseView,
+  UnitView,
+  UserView,
+} from './types'
 
 /** A range of occurrence dates, as the API's `DateOnly` query parameters: `yyyy-MM-dd`. */
 export interface DateRange {
@@ -103,4 +110,9 @@ export function getReceiptImage(id: number): Promise<Blob> {
 /** The signed-in user's own account (add-users). */
 export function readMyAccount(): Promise<AccountView> {
   return read<AccountView>('/me')
+}
+
+/** Every user of the ledger. Refused with `auth.not_administrator` for anyone else (add-users). */
+export function listUsers(): Promise<UserView[]> {
+  return read<UserView[]>('/users')
 }

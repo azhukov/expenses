@@ -46,12 +46,15 @@ class FakeSession implements SignInSession {
 }
 
 function answer(status: number, body: unknown = {}) {
-  return {
+  const response = {
     ok: status >= 200 && status < 300,
     status,
     json: async () => body,
     blob: async () => new Blob(),
+    clone: () => response,
   }
+
+  return response
 }
 
 const unauthenticated = answer(401, {
@@ -208,5 +211,42 @@ describe('An account that is not allowed', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(session.forbiddenCalls).toBe(1)
     expect((failure as LedgerError).code).toBe('auth.forbidden')
+  })
+})
+
+/** A real response, whose body can be read only once, unlike the plain objects `answer` makes. */
+function refusal(body: string) {
+  return new Response(body, { status: 403 })
+}
+
+describe('Losing administrator does not end sign-in', () => {
+  it('a refusal to manage users is thrown to the caller and not reported to sign-in', async () => {
+    fetchMock.mockResolvedValue(
+      refusal(
+        JSON.stringify({
+          code: 'auth.not_administrator',
+          message: 'Only an administrator may manage users.',
+          fields: {},
+        }),
+      ),
+    )
+
+    const failure = (await read('/users').catch((error: unknown) => error)) as LedgerError
+
+    expect(session.forbiddenCalls).toBe(0)
+    expect(failure.code).toBe('auth.not_administrator')
+    expect(failure.message).toBe('Only an administrator may manage users.')
+  })
+
+  // Guards, true before this rule existed: only the one code is exempt (add-users-screen D3).
+  it.each([
+    ['an unknown code', JSON.stringify({ code: 'proxy.denied', message: 'No.', fields: {} })],
+    ['no JSON body', '<html>Forbidden</html>'],
+  ])('a 403 with %s still ends sign-in', async (_, body) => {
+    fetchMock.mockResolvedValue(refusal(body))
+
+    await expect(read('/users')).rejects.toBeInstanceOf(LedgerError)
+
+    expect(session.forbiddenCalls).toBe(1)
   })
 })

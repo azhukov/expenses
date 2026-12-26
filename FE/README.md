@@ -150,8 +150,10 @@ sends it as `Authorization: Bearer` (add-google-sign-in).
 - **Renewal happens on refusal.** Every ledger call goes through `ledgerFetch` in
   [src/api/client.ts](src/api/client.ts). A 401 asks Google for a new token silently, then, if Google
   needs the user, shows "Sign in again" over the current screen without unmounting it, and repeats
-  the request once with the same body. Nothing typed on a review is lost. A 403 means the account is
-  not a user of the ledger: the sign-in screen names it.
+  the request once with the same body. Nothing typed on a review is lost.
+- **A 403 ends sign-in, with one exception.** `auth.forbidden` means the account is not a user of the
+  ledger: the sign-in screen names it. `auth.not_administrator` means a user who may not manage users:
+  they stay signed in, and the users screen says so (add-users-screen).
 - **Capture renews early.** Opening capture with under ten minutes left starts a silent renewal,
   without waiting for it, because nothing may stand between the capture action and the camera.
 - **The receipt image is fetched**, not pointed at, because an `<img>` cannot carry the token.
@@ -179,6 +181,18 @@ administrator, in the API's `users` table.
 It is shown once and held only in the panel's own state, never in React Query's cache or browser
 storage, so leaving the screen or signing out discards it. Regenerating asks first, because the
 previous key stops working at once.
+
+**The users screen** (Settings → Users, at `/settings/users`, add-users-screen) is where an
+administrator adds and deletes users and grants or revokes administrator. Only administrators are
+offered it, but that is a convenience: the API is what decides.
+
+- **The system sends no email.** "Send invitation" is a `mailto:` link that opens the
+  administrator's own mail app with the message written, and "Copy invitation" is there for a device
+  without one. The invitation grants nothing; being added is what lets a person in.
+- **The invitation carries the address the client is open at**, so invite from the deployed client: one
+  sent from `localhost` points at `localhost`.
+- **Your own row has no actions**, so nobody locks themselves out by mistake. Another administrator
+  can demote or delete you.
 
 ## Layout
 

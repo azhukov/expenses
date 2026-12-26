@@ -289,10 +289,28 @@ the container, so a database blink does not take the host with it.
 **Google sign-in.** In Google Cloud Console, create an OAuth client of type *Web application*. Add
 `https://expenses-frontend-production-2e52.up.railway.app`, `http://localhost:5173` and
 `http://localhost:4173` as authorised JavaScript origins; no redirect URI is needed, because the
-client receives the token in the page. Leave the consent screen in *Testing* with the allowed
-account as its one test user: the `openid email profile` scopes need no verification by Google. Put
-the client ID in both services' variables above. Deploy the API first: until the client has
-`GOOGLE_CLIENT_ID`, it tells the user that sign-in is not configured.
+client receives the token in the page. Put the client ID in both services' variables above. Deploy
+the API first: until the client has `GOOGLE_CLIENT_ID`, it tells the user that sign-in is not
+configured.
+
+Set up the consent screen in the same project:
+
+| Setting | Value |
+|---|---|
+| User type | External |
+| App name, support email | your choice, and an address you read |
+| Logo | none |
+| Scopes | `openid`, `email` and `profile` only, which need no verification by Google |
+| Publishing status | *In production* |
+
+- **Who may sign in is decided by the `users` table, not by Google.** Add people on the client's users
+  screen (Settings → Users). By [Google's documentation](https://support.google.com/cloud/answer/15549945),
+  nobody has to be listed in the Google project for these scopes, whatever the publishing status.
+- **Google may show the site's address instead of the app name.** Showing a name and logo needs
+  Google's brand verification, which needs a domain you own. The invitation text says to expect this.
+- **The scopes cannot be cut down to the email address.** The "Sign in with Google" button always asks
+  for the name and picture as well. The API reads only the email address from the token and stores
+  nothing else about a person.
 
 **Create the database once, before the first API deploy.** Railway's Postgres service creates a
 database named `railway` with the image defaults, and the provisioning check refuses it. Run

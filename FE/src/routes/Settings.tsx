@@ -3,7 +3,7 @@ import { useId, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 
 import { LedgerError } from '../api/client'
-import { queryKeys, useUnits } from '../api/queries'
+import { queryKeys, useMyAccount, useUnits } from '../api/queries'
 import type { UnitView } from '../api/types'
 import { addUnitAlias, removeUnitAlias } from '../api/writes'
 import { useSignIn } from '../auth/useSignIn'
@@ -19,7 +19,7 @@ function messageOf(error: unknown): string {
 /**
  * The settings screen: the things that are changed rarely and on purpose, kept off the home screen
  * so that it stays a launcher for capture (receipt-design-identity, D7). The unit aliases, the ledger
- * as a whole, the key an assistant uses (add-users), and — where the client signs in — the account
+ * as a whole, the key an assistant uses (add-users), an administrator's way to the users, and — where the client signs in — the account
  * (add-google-sign-in).
  */
 export function Settings() {
@@ -27,7 +27,9 @@ export function Settings() {
   const ledgerId = useId()
   const accountId = useId()
   const mcpKeyId = useId()
+  const usersId = useId()
   const { signIn, state } = useSignIn()
+  const account = useMyAccount()
 
   return (
     <main className={styles.page}>
@@ -59,6 +61,21 @@ export function Settings() {
         </h2>
         <McpKeyPanel />
       </section>
+
+      {/* A convenience, not a guard: the ledger decides who may manage users (add-users-screen). */}
+      {account.data?.isAdmin ? (
+        <section className={styles.section} aria-labelledby={usersId}>
+          <h2 id={usersId} className={styles.heading}>
+            Users
+          </h2>
+          <p className={styles.explanation}>
+            Choose who may use the ledger. Everyone sees only their own purchases.
+          </p>
+          <Link to="/settings/users" className={styles.manage}>
+            Manage users
+          </Link>
+        </section>
+      ) : null}
 
       <section className={styles.section} aria-labelledby={unitsId}>
         <h2 id={unitsId} className={styles.heading}>

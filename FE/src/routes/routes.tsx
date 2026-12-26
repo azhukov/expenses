@@ -6,10 +6,11 @@ import { Home } from './Home'
 import { PurchaseScreen } from './PurchaseScreen'
 import { ReviewQueue } from './ReviewQueue'
 import { Settings } from './Settings'
+import { Users } from './Users'
 
 /**
  * Home, capture, the settings screen where unit aliases are managed and the ledger is cleared, and
- * the review queue, a purchase's screen and the form that edits it.
+ * the users an administrator manages, the review queue, a purchase's screen and the form that edits it.
  * Routing is a router rather than a rendered component because the OS back gesture is the primary
  * navigation on a phone, so real history entries matter (D8).
  *
@@ -27,6 +28,10 @@ export const routes: RouteObject[] = [
   {
     path: '/settings',
     element: <Settings />,
+  },
+  {
+    path: '/settings/users',
+    element: <Users />,
   },
   {
     path: '/review',
