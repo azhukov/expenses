@@ -77,6 +77,7 @@ beforeEach(() => {
     email: 'owner@example.com',
     isAdmin: true,
     hasMcpKey: false,
+    family: null,
   })
 })
 
@@ -317,6 +318,7 @@ describe('The user can see who is signed in and sign out', () => {
       email: 'owner@example.com',
       isAdmin: false,
       hasMcpKey: false,
+      family: null,
     })
     list.mockResolvedValue([piece])
     renderSignedIn(new FakeGoogle())
@@ -367,6 +369,7 @@ describe('Administrators reach a users screen from settings', () => {
       email: 'friend@example.com',
       isAdmin: false,
       hasMcpKey: false,
+      family: null,
     })
     renderSettings()
 

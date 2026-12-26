@@ -52,6 +52,11 @@
   font-size: var(--text-1);
 }
 
+/* The same receipt under two names counts twice in the shared total, so it asks to be noticed. */
+.twice {
+  color: var(--colour-attention);
+}
+
 .amount {
   font-variant-numeric: tabular-nums;
   font-weight: 700;

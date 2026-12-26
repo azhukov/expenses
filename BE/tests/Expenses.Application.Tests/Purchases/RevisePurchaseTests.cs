@@ -25,7 +25,7 @@ public sealed class RevisePurchaseTests
     public RevisePurchaseTests() => _ledger.Given(Unit.Create("PCS", "Piece", "pcs", Unit.UnitKind.Count));
 
     private PurchaseService Subject
-        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger, _ledger.Reaches);
 
     private static ExpenseCommand Line(string description, decimal amount)
         => new(description, amount, Quantity: 1m, UnitCode: "PCS");

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Expenses.Application.Dtos;
 using Expenses.Application.Errors;
 using Expenses.Application.Interfaces;
+using Expenses.Application.Services;
 using Expenses.Domain.Entities;
 
 namespace Expenses.Application.Tests.Fakes;
@@ -10,7 +11,7 @@ namespace Expenses.Application.Tests.Fakes;
 /// One fake behind every port, so a use-case test reads as an arrangement of the ledger rather
 /// than of six mocks. It is deliberately not a stub: the rules the real database enforces and the
 /// use cases depend on are enforced here too — identity assignment, the unique index on
-/// <c>(occurred_at, amount)</c> (D4), and content-hash reuse (D11) — because a fake that does not
+/// <c>(user_id, occurred_at, amount)</c> (D4), and content-hash reuse (D11) — because a fake that does not
 /// enforce them lets a use case pass while the database rejects it.
 /// </summary>
 internal sealed class InMemoryLedger :
@@ -23,6 +24,8 @@ internal sealed class InMemoryLedger :
     ITemporaryReceiptStore,
     IExtractionCandidateStore,
     IUnitOfWork,
+    IUserRepository,
+    IFamilyRepository,
     ICurrentUser
 {
     private readonly List<Purchase> _purchases = [];
@@ -41,7 +44,12 @@ internal sealed class InMemoryLedger :
     private readonly Dictionary<long, ExtractionStepResult> _results = [];
     private readonly List<Category> _removedCategories = [];
 
-    private long _nextId;
+    private readonly List<User> _users = [User.Create("owner@example.com", isAdmin: true).WithId(1)];
+    private readonly List<User> _uncommittedUsers = [];
+    private readonly List<Family> _families = [];
+    private readonly List<Family> _uncommittedFamilies = [];
+
+    private long _nextId = 1;
 
     public int SaveCount { get; private set; }
 
@@ -90,6 +98,18 @@ internal sealed class InMemoryLedger :
     {
         _merchants.Add(merchant.WithId(++_nextId));
         return merchant;
+    }
+
+    public User Given(User user)
+    {
+        _users.Add(user.WithId(++_nextId));
+        return user;
+    }
+
+    public Family Given(Family family)
+    {
+        _families.Add(family.WithId(++_nextId));
+        return family;
     }
 
     public Purchase Given(Purchase purchase)
@@ -142,6 +162,15 @@ internal sealed class InMemoryLedger :
 
     bool ICurrentUser.IsAdmin => CurrentUserIsAdmin;
 
+    string ICurrentUser.Email => CurrentUser?.Email ?? $"user-{CurrentUserId}@example.com";
+
+    int? ICurrentUser.FamilyId => CurrentUser?.FamilyId;
+
+    /// <summary>What the signed-in user may read, computed by the real rule over this ledger.</summary>
+    public LedgerReaches Reaches => new(this, this);
+
+    private User? CurrentUser => _users.SingleOrDefault(user => user.Id == CurrentUserId);
+
     // ---- IUnitOfWork -------------------------------------------------------
 
     /// <summary>No database, so nothing to lock: the work simply runs.</summary>
@@ -168,7 +197,7 @@ internal sealed class InMemoryLedger :
         foreach (var purchase in _uncommittedPurchases)
         {
             if (_purchases.Any(existing =>
-                existing.OccurredAt == purchase.OccurredAt && existing.Amount == purchase.Amount))
+                existing.UserId == purchase.UserId && existing.OccurredAt == purchase.OccurredAt && existing.Amount == purchase.Amount))
             {
                 _uncommittedPurchases.Clear();
                 throw new DuplicatePurchaseException(purchase.OccurredAt, purchase.Amount);
@@ -182,11 +211,25 @@ internal sealed class InMemoryLedger :
         // The same index over purchases already committed: a revision that moved one onto another's
         // occurrence and amount is refused at save, as the database refuses the update.
         if (_purchases
-            .GroupBy(purchase => (purchase.OccurredAt, purchase.Amount))
+            .GroupBy(purchase => (purchase.UserId, purchase.OccurredAt, purchase.Amount))
             .FirstOrDefault(pair => pair.Count() > 1) is { } collided)
         {
             throw new DuplicatePurchaseException(collided.Key.OccurredAt, collided.Key.Amount);
         }
+
+        foreach (var user in _uncommittedUsers)
+        {
+            _users.Add(user.WithId(++_nextId));
+        }
+
+        _uncommittedUsers.Clear();
+
+        foreach (var family in _uncommittedFamilies)
+        {
+            _families.Add(family.WithId(++_nextId));
+        }
+
+        _uncommittedFamilies.Clear();
 
         foreach (var category in _uncommittedCategories)
         {
@@ -220,10 +263,83 @@ internal sealed class InMemoryLedger :
         return Task.CompletedTask;
     }
 
+    // ---- IUserRepository ---------------------------------------------------
+
+    Task<User?> IUserRepository.FindById(int id, CancellationToken cancellationToken)
+        => Task.FromResult(_users.SingleOrDefault(user => user.Id == id));
+
+    public Task<User?> FindByEmail(string email, CancellationToken cancellationToken = default)
+        => Task.FromResult(_users.SingleOrDefault(user => user.Email == email));
+
+    public Task<User?> FindByMcpKeyHash(string hash, CancellationToken cancellationToken = default)
+        => Task.FromResult(_users.SingleOrDefault(user => user.McpKeyHash == hash));
+
+    public Task<User?> FindFirstAdministrator(CancellationToken cancellationToken = default)
+        => Task.FromResult(_users.Where(user => user.IsAdmin).MinBy(user => user.Id));
+
+    Task<IReadOnlyList<User>> IUserRepository.List(CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<User>>([.. _users.OrderBy(user => user.Email, StringComparer.Ordinal)]);
+
+    public Task<int> CountAdministratorsForUpdate(CancellationToken cancellationToken = default)
+        => Task.FromResult(_users.Count(user => user.IsAdmin));
+
+    public Task<IReadOnlyList<User>> ListMembers(int familyId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<User>>([.. _users
+            .Where(user => user.FamilyId == familyId)
+            .OrderBy(user => user.Email, StringComparer.Ordinal)]);
+
+    public Task<IReadOnlyDictionary<int, int>> CountMembers(CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyDictionary<int, int>>(_users
+            .Where(user => user.FamilyId is not null)
+            .GroupBy(user => user.FamilyId!.Value)
+            .ToDictionary(members => members.Key, members => members.Count()));
+
+    Task IUserRepository.Add(User user, CancellationToken cancellationToken)
+    {
+        _uncommittedUsers.Add(user);
+        return Task.CompletedTask;
+    }
+
+    void IUserRepository.Remove(User user) => _users.Remove(user);
+
+    // ---- IFamilyRepository -------------------------------------------------
+
+    Task<Family?> IFamilyRepository.FindById(int id, CancellationToken cancellationToken)
+        => Task.FromResult(_families.SingleOrDefault(family => family.Id == id));
+
+    Task<Family?> IFamilyRepository.FindByName(string name, CancellationToken cancellationToken)
+        => Task.FromResult(_families.SingleOrDefault(family =>
+            string.Equals(family.Name, name, StringComparison.OrdinalIgnoreCase)));
+
+    Task<IReadOnlyList<Family>> IFamilyRepository.List(CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyList<Family>>([.. _families.OrderBy(family => family.Name, StringComparer.Ordinal)]);
+
+    Task IFamilyRepository.Add(Family family, CancellationToken cancellationToken)
+    {
+        _uncommittedFamilies.Add(family);
+        return Task.CompletedTask;
+    }
+
+    void IFamilyRepository.Remove(Family family) => _families.Remove(family);
+
     // ---- IPurchaseRepository ----------------------------------------------
 
     public Task<Purchase?> FindById(int ownerId, long id, CancellationToken cancellationToken = default)
         => Task.FromResult(_purchases.SingleOrDefault(purchase => purchase.Id == id && purchase.UserId == ownerId));
+
+    /// <summary>One thread, so nobody to wait for.</summary>
+    public Task LockForSaving(
+        IReadOnlyCollection<string> codes,
+        DateTime occurredAt,
+        decimal amount,
+        CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    public Task<Purchase?> FindWithin(LedgerReach reach, long id, CancellationToken cancellationToken = default)
+        => Task.FromResult(Within(reach).SingleOrDefault(purchase => purchase.Id == id));
+
+    private IEnumerable<Purchase> Within(LedgerReach reach)
+        => _purchases.Where(purchase => reach.UserIds.Contains(purchase.UserId));
 
     public Task<Purchase?> FindByOccurrenceAndAmount(
         int ownerId,
@@ -253,20 +369,37 @@ internal sealed class InMemoryLedger :
         => Task.FromResult(_purchases.Count(purchase =>
             purchase.Receipt is { } receipt && receipt.StorageKey == storageKey));
 
-    public Task<Purchase?> FindLatestByInvoiceCode(int ownerId, string ikof, CancellationToken cancellationToken = default)
-        => Task.FromResult(_purchases
-            .Where(purchase => purchase.UserId == ownerId)
+    public Task<IReadOnlyList<InvoiceCarrier>> ListInvoiceCarriers(
+        LedgerReach reach,
+        IReadOnlyCollection<string> codes,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<InvoiceCarrier>>([.. Within(reach)
             .Where(purchase => purchase.Fiscal is { } fiscal
-                && (fiscal.FiscalIkofSupplied == ikof || fiscal.FiscalIkofExtracted == ikof))
-            .MaxBy(purchase => purchase.OccurredAt));
+                && (codes.Contains(fiscal.FiscalIkofSupplied) || codes.Contains(fiscal.FiscalIkofExtracted)))
+            .OrderByDescending(purchase => purchase.OccurredAt)
+            .ThenByDescending(purchase => purchase.Id)
+            .Select(purchase => new InvoiceCarrier(
+                purchase.Id,
+                purchase.UserId,
+                purchase.OccurredAt,
+                purchase.Amount,
+                purchase.Fiscal!))]);
+
+    public Task<IReadOnlyList<Purchase>> ListByOccurrenceAndAmount(
+        LedgerReach reach,
+        DateTime occurredAt,
+        decimal amount,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<Purchase>>([.. Within(reach)
+            .Where(purchase => purchase.OccurredAt == occurredAt && purchase.Amount == amount)
+            .OrderBy(purchase => purchase.Id)]);
 
     public Task<IReadOnlyList<Purchase>> List(
-        int ownerId,
+        LedgerReach reach,
         PurchaseListQuery query,
         CancellationToken cancellationToken = default)
     {
-        var matching = _purchases
-            .Where(purchase => purchase.UserId == ownerId)
+        var matching = Within(reach)
             .Where(purchase => query.From is not { } from
                 || purchase.OccurredAt >= from.ToDateTime(TimeOnly.MinValue))
             .Where(purchase => query.To is not { } to
@@ -282,13 +415,12 @@ internal sealed class InMemoryLedger :
     }
 
     public Task<IReadOnlyList<Purchase>> ListForExport(
-        int ownerId,
+        LedgerReach reach,
         DateOnly? from,
         DateOnly? to,
         CancellationToken cancellationToken = default)
     {
-        var matching = _purchases
-            .Where(purchase => purchase.UserId == ownerId)
+        var matching = Within(reach)
             .Where(purchase => from is not { } lower
                 || purchase.OccurredAt >= lower.ToDateTime(TimeOnly.MinValue))
             .Where(purchase => to is not { } upper

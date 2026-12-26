@@ -2,26 +2,20 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 
 import { LedgerError } from '../api/client'
-import { useMerchants, usePurchases, useReviewQueue } from '../api/queries'
+import { useMerchants, useMyAccount, usePurchases, useReviewQueue } from '../api/queries'
 import { useSignIn } from '../auth/useSignIn'
 import { CaptureControl } from '../capture/CaptureControl'
 import { ExportDialog } from '../components/ExportDialog'
 import { MonthHeader } from '../components/MonthHeader'
 import { RecentList } from '../components/RecentList'
 import { ReviewBanner } from '../components/ReviewBanner'
+import { accountName } from '../labels/labels'
 import { currentMonthRange, monthTotal, recentPurchases } from '../month/month'
 
 import styles from './Home.module.css'
 
 function messageOf(error: unknown): string {
   return error instanceof LedgerError ? error.message : 'The ledger could not be reached.'
-}
-
-/** The part of an address before its `@`: enough to tell which account is in use (polish-sign-out). */
-function accountName(email: string): string {
-  const at = email.indexOf('@')
-
-  return at > 0 ? email.slice(0, at) : email
 }
 
 /**
@@ -33,21 +27,31 @@ function accountName(email: string): string {
  * the banner and the queue it opens can never disagree (add-purchase-review-and-edit). The merchant
  * dictionary is a separate query on purpose — its failure degrades a row to what the receipt
  * printed, and must not fail the page (D6).
+ *
+ * The month is the family's, read whole whether or not there is one: each purchase says whose it is,
+ * so the reader's own share needs no second request. The family itself is on the account; while that
+ * is unread, only the reader's own total is shown, as theirs, since a shared figure without its label
+ * would pass for it (add-families, D11).
  */
 export function Home() {
   const range = useMemo(() => currentMonthRange(), [])
-  const purchases = usePurchases(range)
+  const purchases = usePurchases(range, 'family')
   const merchants = useMerchants()
   const reviewQueue = useReviewQueue()
   const [isExporting, setIsExporting] = useState(false)
   const { state: signInState } = useSignIn()
   const account = signInState?.status === 'signed-in' ? signInState.email : null
+  const family = useMyAccount().data?.family?.name ?? null
 
   const month = purchases.data ?? []
+  const own = monthTotal(month.filter(purchase => purchase.isMine))
 
   return (
     <div className={styles.page} data-testid="page">
-      <MonthHeader total={monthTotal(month)} />
+      <MonthHeader
+        own={own}
+        family={family === null ? null : { name: family, total: monthTotal(month) }}
+      />
 
       {/* Deliberately quiet: capture stays the one prominent control on this screen. */}
       <nav className={styles.tools}>
@@ -86,7 +90,7 @@ export function Home() {
         <CaptureControl />
       </div>
 
-      {isExporting ? <ExportDialog onClose={() => setIsExporting(false)} /> : null}
+      {isExporting ? <ExportDialog family={family} onClose={() => setIsExporting(false)} /> : null}
     </div>
   )
 }

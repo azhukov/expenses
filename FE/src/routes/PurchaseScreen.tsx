@@ -15,8 +15,8 @@ import { getReceiptImage } from '../api/reads'
 import type { CategoryView, PurchaseView, UnitView } from '../api/types'
 import { markPurchaseReviewed } from '../api/writes'
 import { DeletePurchaseDialog } from '../components/DeletePurchaseDialog'
-import { describeWhen, formatAmount } from '../format/format'
-import { categoryName, merchantLabel } from '../labels/labels'
+import { describeMoment, formatAmount } from '../format/format'
+import { accountName, categoryName, merchantLabel } from '../labels/labels'
 
 import styles from './PurchaseScreen.module.css'
 
@@ -24,15 +24,6 @@ const NOT_FOUND = 'purchase.not_found'
 
 function messageOf(error: unknown): string {
   return error instanceof LedgerError ? error.message : 'The ledger could not be reached.'
-}
-
-/** When, as a reader says it, with the time of day where the receipt gave one. */
-function whenOf(occurredAt: string): string {
-  const time = occurredAt.slice(11, 16)
-
-  return time === '' || time === '00:00'
-    ? describeWhen(occurredAt)
-    : `${describeWhen(occurredAt)}, ${time}`
 }
 
 function quantityOf(quantity: number, unitId: number | null, units: UnitView[]): string {
@@ -44,7 +35,8 @@ function quantityOf(quantity: number, unitId: number | null, units: UnitView[]):
 /**
  * One purchase, opened from a list: the receipt beside the lines it was read into, so the two can be
  * checked against each other, and the three things to do about it — edit, accept as it stands, or
- * delete (add-purchase-review-and-edit, D9).
+ * delete (add-purchase-review-and-edit, D9). A family member's purchase is only shown: the ledger lets
+ * nobody but them change it (add-families).
  *
  * Back is history, not a fixed link: the purchase was opened from the recent list or from the review
  * queue, and back must return to whichever it was. Arriving with no history of the app's own, it
@@ -117,8 +109,9 @@ function Loaded({ purchase, onLeave }: { purchase: PurchaseView; onLeave: () => 
   const [failure, setFailure] = useState<string | null>(null)
 
   const merchant = merchantLabel(purchase, merchants.data ?? [])
-  const when = whenOf(purchase.occurredAt)
+  const when = describeMoment(purchase.occurredAt)
   const amount = formatAmount(purchase.amount)
+  const needsReview = purchase.isMine && purchase.extractionState === 'NeedsReview'
 
   async function accept() {
     setFailure(null)
@@ -143,9 +136,19 @@ function Loaded({ purchase, onLeave }: { purchase: PurchaseView; onLeave: () => 
         <p className={styles.amount} data-testid="purchase-amount">
           {amount}
         </p>
+        {purchase.isMine ? null : (
+          <p className={styles.when}>Recorded by {accountName(purchase.recordedBy)}</p>
+        )}
       </section>
 
-      {purchase.extractionState === 'NeedsReview' ? (
+      {purchase.alsoRecordedBy === null ? null : (
+        <p className={styles.review} data-testid="recorded-twice">
+          {accountName(purchase.alsoRecordedBy)} recorded this receipt too, so the family’s total
+          counts it twice. One of the two can be deleted by whoever recorded it.
+        </p>
+      )}
+
+      {needsReview ? (
         <div className={styles.review} data-testid="needs-review">
           <p>
             Extraction was unsure of this receipt when it was recorded. Check the lines against the
@@ -166,24 +169,26 @@ function Loaded({ purchase, onLeave }: { purchase: PurchaseView; onLeave: () => 
         </p>
       )}
 
-      <div className={styles.actions}>
-        {purchase.extractionState === 'NeedsReview' ? (
-          <button
-            type="button"
-            className={styles.primary}
-            disabled={isAccepting}
-            onClick={() => void accept()}
-          >
-            Looks right
+      {purchase.isMine ? (
+        <div className={styles.actions}>
+          {needsReview ? (
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={isAccepting}
+              onClick={() => void accept()}
+            >
+              Looks right
+            </button>
+          ) : null}
+          <Link to={`/purchases/${purchase.id}/edit`} className={styles.quiet}>
+            Edit
+          </Link>
+          <button type="button" className={styles.danger} onClick={() => setIsDeleting(true)}>
+            Delete
           </button>
-        ) : null}
-        <Link to={`/purchases/${purchase.id}/edit`} className={styles.quiet}>
-          Edit
-        </Link>
-        <button type="button" className={styles.danger} onClick={() => setIsDeleting(true)}>
-          Delete
-        </button>
-      </div>
+        </div>
+      ) : null}
 
       <Lines purchase={purchase} categories={categories.data ?? []} units={units.data ?? []} />
 

@@ -1,4 +1,4 @@
-import type { DateRange } from '../api/reads'
+import type { DateRange, Scope } from '../api/reads'
 import type { PurchaseView } from '../api/types'
 import { parseOccurredAt, type CalendarMonth } from '../format/format'
 
@@ -98,9 +98,16 @@ export function exportRange(choice: ExportChoice): DateRange | undefined {
 
 /**
  * The name a saved export goes under, so that two downloads do not overwrite each other. A month is
- * named as one, which the server cannot do: it only ever sees the range.
+ * named as one, which the server cannot do: it only ever sees the range. A family's export says so,
+ * as it holds more than the user's own under the same dates.
  */
-export function exportFileName(choice: ExportChoice): string {
+export function exportFileName(choice: ExportChoice, scope: Scope = 'mine'): string {
+  const name = fileNameOf(choice)
+
+  return scope === 'family' ? `family-${name}` : name
+}
+
+function fileNameOf(choice: ExportChoice): string {
   switch (choice.kind) {
     case 'all':
       return 'expenses-all.csv'

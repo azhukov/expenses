@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 
 import { LedgerError } from '../api/client'
-import { exportPurchases } from '../api/reads'
+import { exportPurchases, type Scope } from '../api/reads'
 import { formatMonth, type CalendarMonth } from '../format/format'
 import {
   currentMonth,
@@ -16,6 +16,8 @@ import styles from './ExportDialog.module.css'
 
 interface Props {
   onClose: () => void
+  /** The name of the user's family, whose purchases can then be exported as well; null for none. */
+  family?: string | null
   /** Where a file goes once exported. Defaults to a browser download; a seam for tests. */
   save?: (file: Blob, fileName: string) => void
   /** The moment the dialog takes as now, which fixes the default month. */
@@ -57,9 +59,10 @@ function download(file: Blob, fileName: string): void {
  * checks a range before sending it. A failure stays in the dialog with the choice intact, so the
  * user can retry or change it.
  */
-export function ExportDialog({ onClose, save = download, now }: Props) {
+export function ExportDialog({ onClose, family = null, save = download, now }: Props) {
   const [thisMonth] = useState(() => currentMonth(now))
   const [kind, setKind] = useState<Kind>('month')
+  const [chosenScope, setChosenScope] = useState<Scope>('mine')
   const [month, setMonth] = useState<CalendarMonth>(thisMonth)
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -68,12 +71,14 @@ export function ExportDialog({ onClose, save = download, now }: Props) {
   const confirmButton = useRef<HTMLButtonElement>(null)
   const headingId = useId()
   const groupId = useId()
+  const scopeId = useId()
   const rangeErrorId = useId()
 
   useEffect(() => {
     confirmButton.current?.focus()
   }, [])
 
+  const scope = family === null ? 'mine' : chosenScope
   const isRangeComplete = from !== '' && to !== ''
   // `yyyy-MM-dd` sorts as it reads, so the strings compare as the dates do.
   const isRangeInverted = isRangeComplete && to < from
@@ -102,7 +107,8 @@ export function ExportDialog({ onClose, save = download, now }: Props) {
     let file: Blob
 
     try {
-      file = await exportPurchases(exportRange(chosen))
+      const range = exportRange(chosen)
+      file = await (scope === 'family' ? exportPurchases(range, scope) : exportPurchases(range))
     } catch (error) {
       setFailure(messageOf(error))
       return
@@ -110,7 +116,7 @@ export function ExportDialog({ onClose, save = download, now }: Props) {
       setIsExporting(false)
     }
 
-    save(file, exportFileName(chosen))
+    save(file, exportFileName(chosen, scope))
     onClose()
   }
 
@@ -221,6 +227,32 @@ export function ExportDialog({ onClose, save = download, now }: Props) {
             Everything
           </label>
         </fieldset>
+
+        {family === null ? null : (
+          <fieldset className={styles.choices} aria-labelledby={scopeId} disabled={isExporting}>
+            <legend id={scopeId} className={styles.legend}>
+              Whose purchases
+            </legend>
+            <label className={styles.choice}>
+              <input
+                type="radio"
+                name="export-scope"
+                checked={scope === 'mine'}
+                onChange={() => setChosenScope('mine')}
+              />
+              Only mine
+            </label>
+            <label className={styles.choice}>
+              <input
+                type="radio"
+                name="export-scope"
+                checked={scope === 'family'}
+                onChange={() => setChosenScope('family')}
+              />
+              {family}, everyone’s
+            </label>
+          </fieldset>
+        )}
 
         {isExporting ? <p role="status">Exporting…</p> : null}
 

@@ -21,6 +21,11 @@ public sealed class PurchaseTools(PurchaseService purchases)
         date, time and amount match one already recorded is returned as it stands rather than
         duplicated, and the result says so. The expense amounts must sum exactly to the purchase
         amount. Reference data is named by code, never by display name.
+
+        A purchase that looks like one another member of the user's family recorded is refused as
+        purchase.possible_duplicate, naming it: ask the user whether it is a different purchase, and
+        only if they say so call again with that identifier in notDuplicateOf. Never decide that
+        yourself.
         """)]
     public async Task<RecordPurchaseToolResult> RecordPurchase(
         [Description("When the purchase happened, as local wall-clock time. No timezone is applied.")]
@@ -29,12 +34,15 @@ public sealed class PurchaseTools(PurchaseService purchases)
         [Description("The lines making up the purchase. Their amounts must sum to the total.")]
         IReadOnlyList<ExpenseArgument> expenses,
         [Description("Where the purchase was made, if known.")] MerchantArgument? merchant = null,
+        [Description("Identifiers of purchases the user has said this one is not, after a possible_duplicate refusal named them.")]
+        long[]? notDuplicateOf = null,
         CancellationToken cancellationToken = default)
         => RecordPurchaseToolResult.Of(await purchases.Record(
             occurredAt,
             amount,
             [.. expenses.Select(expense => expense.ToCommand())],
             merchant?.ToCommand(),
+            notDuplicateOf: notDuplicateOf,
             cancellationToken: cancellationToken));
 
     [McpServerTool(Name = "confirm_capture")]
@@ -48,6 +56,12 @@ public sealed class PurchaseTools(PurchaseService purchases)
         instead, and the purchase carries that fiscal invoice and no image. A capture naming neither
         is refused. The expense amounts must sum exactly to the purchase amount. The date may be
         omitted only when the capture's fiscal QR decoded an invoice creation timestamp.
+
+        A receipt is recorded once per family: one refused as purchase.invoice_already_recorded
+        cannot be recorded again, whatever is passed. Tell the user who recorded it. One refused as
+        purchase.possible_duplicate only looks like the purchase it names: ask the user whether it is
+        a different one, and only if they say so call again with that identifier in notDuplicateOf.
+        Never decide that yourself.
         """)]
     public async Task<RecordPurchaseToolResult> ConfirmCapture(
         [Description("What the capture response reported, to confirm it.")]
@@ -58,6 +72,8 @@ public sealed class PurchaseTools(PurchaseService purchases)
         [Description("When the purchase happened. Omit only if the capture's fiscal QR decoded a timestamp.")]
         DateTime? occurredAt = null,
         [Description("Where the purchase was made, if known.")] MerchantArgument? merchant = null,
+        [Description("Identifiers of purchases the user has said this one is not, after a possible_duplicate refusal named them.")]
+        long[]? notDuplicateOf = null,
         CancellationToken cancellationToken = default)
         => RecordPurchaseToolResult.Of(await purchases.Record(
             occurredAt,
@@ -65,6 +81,7 @@ public sealed class PurchaseTools(PurchaseService purchases)
             [.. expenses.Select(expense => expense.ToCommand())],
             merchant?.ToCommand(),
             capture.ToCommand(),
+            notDuplicateOf,
             cancellationToken));
 
     [McpServerTool(Name = "get_purchase")]
@@ -83,7 +100,9 @@ public sealed class PurchaseTools(PurchaseService purchases)
         Lists purchases in a date range, most recent first. Use it to answer questions about
         spending over a period. Both dates are inclusive; omit them to read the most recent
         purchases. Give a state of NeedsReview to find every purchase whose receipt still needs a
-        person to check it, whenever it occurred.
+        person to check it, whenever it occurred. Set scope to Family when the user asks what the
+        family or household spent, or about someone else in it; recordedBy says who recorded each,
+        and isMine whether that is the user. Only the user's own purchases can be changed.
         """)]
     public async Task<IReadOnlyList<PurchaseView>> ListPurchases(
         [Description("Earliest occurrence date to include, inclusive.")] DateOnly? from = null,
@@ -92,8 +111,10 @@ public sealed class PurchaseTools(PurchaseService purchases)
         [Description("How many purchases to return. At most 200.")] int? take = null,
         [Description("Only purchases in this extraction state: Extracted, NeedsReview, Failed or Reviewed.")]
         Purchase.ExtractionState? state = null,
+        [Description("Whose purchases: Mine, the user's own (the default), or Family, every member of their family.")]
+        LedgerScope scope = LedgerScope.Mine,
         CancellationToken cancellationToken = default)
-        => await purchases.List(from, to, skip, take, state, cancellationToken);
+        => await purchases.List(from, to, skip, take, state, scope, cancellationToken);
 
     [McpServerTool(Name = "update_purchase")]
     [Description("""
@@ -103,7 +124,10 @@ public sealed class PurchaseTools(PurchaseService purchases)
         back every line you want kept; a line you leave out is removed, and an omitted merchant is
         cleared. The receipt image and fiscal invoice are kept. The line amounts must sum exactly to
         the total. A date, time and amount already held by another purchase is refused, naming it.
-        Revising a purchase that needs review marks it reviewed.
+        Revising a purchase that needs review marks it reviewed. Moving it to the date, time and
+        amount of a family member's purchase is refused as purchase.possible_duplicate: ask the user
+        whether it is a different purchase, and only if they say so call again with that identifier
+        in notDuplicateOf. Never decide that yourself.
         """)]
     public async Task<PurchaseView> UpdatePurchase(
         [Description("The identifier of the purchase to revise.")] long purchaseId,
@@ -113,6 +137,8 @@ public sealed class PurchaseTools(PurchaseService purchases)
         [Description("Every line of the purchase as it should now stand. Their amounts must sum to the total.")]
         IReadOnlyList<ExpenseArgument> expenses,
         [Description("Where the purchase was made, if known. Omit to clear it.")] MerchantArgument? merchant = null,
+        [Description("Identifiers of purchases the user has said this one is not, after a possible_duplicate refusal named them.")]
+        long[]? notDuplicateOf = null,
         CancellationToken cancellationToken = default)
         => await purchases.Update(
             purchaseId,
@@ -120,6 +146,7 @@ public sealed class PurchaseTools(PurchaseService purchases)
             amount,
             [.. expenses.Select(expense => expense.ToCommand())],
             merchant?.ToCommand(),
+            notDuplicateOf,
             cancellationToken);
 
     [McpServerTool(Name = "delete_purchase")]

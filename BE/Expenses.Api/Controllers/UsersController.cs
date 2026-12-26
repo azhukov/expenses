@@ -39,6 +39,15 @@ public sealed class UsersController : ControllerBase
         [FromServices] UserService users,
         CancellationToken cancellationToken) => Ok(await users.SetAdministrator(id, request.IsAdmin, cancellationToken));
 
+    /// <summary>Puts a user in a family, or takes them out of theirs when none is named.</summary>
+    [HttpPut("{id:int}/family")]
+    [EndpointName("SetFamily")]
+    public async Task<ActionResult<UserView>> SetFamily(
+        int id,
+        [FromBody] SetFamilyRequest request,
+        [FromServices] UserService users,
+        CancellationToken cancellationToken) => Ok(await users.SetFamily(id, request.FamilyId, cancellationToken));
+
     [HttpDelete("{id:int}")]
     [EndpointName("DeleteUser")]
     public async Task<IActionResult> Delete(

@@ -1,7 +1,9 @@
 import { type ReactNode, useRef, useState } from 'react'
+import { Link } from 'react-router'
 
-import type { CaptureResult, CategoryView, UnitView } from '../api/types'
-import { describeWhen, formatAmount } from '../format/format'
+import type { CaptureResult, CategoryView, RecordedPurchase, UnitView } from '../api/types'
+import { recorderOf, whenAndAmount } from '../capture/duplicates'
+import { formatAmount } from '../format/format'
 import {
   asLocalInput,
   asText,
@@ -23,6 +25,7 @@ import {
 } from '../capture/review'
 
 import styles from './CaptureReviewForm.module.css'
+import { DuplicateQuestion } from './DuplicateQuestion'
 
 const NOTHING_MARKED: Errors = { byLine: new Map() }
 
@@ -97,6 +100,15 @@ export interface ReviewProps {
   failure: string | null
   /** Something to do about the failure, shown beside it: a link to the purchase it collided with. */
   failureAction?: ReactNode
+  /** The purchase a refused save says holds this very receipt. Nothing entered here can change that. */
+  recorded?: RecordedPurchase | null
+  /** The purchase a refused save may repeat, which the user is asked about. */
+  question?: {
+    match: RecordedPurchase
+    onSame: () => void
+    /** Given the values as they now stand, once they are valid, as confirming is. */
+    onDifferent: (edits: Edits) => void
+  } | null
   isConfirming: boolean
   /** What submitting is called. Confirm for a capture; an edit saves. */
   submitLabel?: string
@@ -126,6 +138,8 @@ export function CaptureReviewForm({
   onConfirm,
   failure,
   failureAction,
+  recorded = null,
+  question = null,
   isConfirming,
   submitLabel = 'Confirm',
   onCancel,
@@ -174,14 +188,21 @@ export function CaptureReviewForm({
   )
 
   const failureReason = capture?.failureReason ?? null
-  const alreadyRecorded = capture?.alreadyRecorded ?? null
+  const flagged = capture?.alreadyRecorded ?? null
+
+  // Known from the capture, or only once saving was refused: a family member may have recorded the
+  // receipt while it was being reviewed.
+  const blocking = recorded ?? (flagged?.preventsConfirmation ? flagged : null)
+  const appearing = blocking === null ? flagged : null
 
   const hasAlert =
     failureReason !== null ||
     failure !== null ||
     reasons.length > 0 ||
     warnings.length > 0 ||
-    alreadyRecorded !== null
+    blocking !== null ||
+    appearing !== null ||
+    question !== null
 
   // Marked only once the user has tried to confirm, and recomputed from the current values on
   // every render after that — which is what clears a mark as a value is corrected, with no second
@@ -205,16 +226,23 @@ export function CaptureReviewForm({
     )
   }
 
+  function submit(send: (edits: Edits) => void) {
+    setAttempted(true)
+
+    if (isValid(errors)) {
+      send(edits)
+    }
+  }
+
   return (
     <form
       className={styles.page}
       noValidate
       onSubmit={event => {
         event.preventDefault()
-        setAttempted(true)
 
-        if (isValid(errors)) {
-          onConfirm(edits)
+        if (blocking === null) {
+          submit(onConfirm)
         }
       }}
     >
@@ -292,14 +320,34 @@ export function CaptureReviewForm({
           )}
 
           {/*
-           * A warning, not a refusal: the same receipt can be scanned twice by mistake, but two
-           * purchases can also share an invoice on purpose, so the user decides (D39).
+           * A refusal where both sides carry the exact invoice code, since that is the same receipt
+           * (add-families, D5). Where a code was only read off print it may be misread, so it is a
+           * warning and the user decides.
            */}
-          {alreadyRecorded !== null && (
-            <p className={styles.reasons} data-testid="already-recorded">
-              This invoice appears to be recorded already, on a purchase from{' '}
-              {describeWhen(alreadyRecorded.occurredAt)}.
+          {blocking !== null && (
+            <p className={styles.failure} role="alert" data-testid="already-recorded">
+              {recorderOf(blocking)} already recorded this receipt: {whenAndAmount(blocking)}.{' '}
+              <Link to={`/purchases/${blocking.purchaseId}`}>Open that purchase</Link>
             </p>
+          )}
+
+          {appearing !== null && (
+            <p className={styles.reasons} data-testid="already-recorded">
+              <span>
+                This receipt appears to be recorded already. {recorderOf(appearing)} recorded one
+                with the same invoice: {whenAndAmount(appearing)}.{' '}
+                <Link to={`/purchases/${appearing.purchaseId}`}>Open that purchase</Link>
+              </span>
+            </p>
+          )}
+
+          {question !== null && (
+            <DuplicateQuestion
+              match={question.match}
+              isBusy={isConfirming}
+              onSame={question.onSame}
+              onDifferent={() => submit(question.onDifferent)}
+            />
           )}
 
           {reasons.length > 0 && (
@@ -466,7 +514,11 @@ export function CaptureReviewForm({
           </button>
         )}
 
-        <button className={styles.confirm} type="submit" disabled={isConfirming}>
+        <button
+          className={styles.confirm}
+          type="submit"
+          disabled={isConfirming || blocking !== null}
+        >
           {submitLabel}
         </button>
       </div>

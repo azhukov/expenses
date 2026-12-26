@@ -16,7 +16,11 @@ public sealed class ApiCurrentUser : ICurrentUser
 
     public int Id => Established.Id;
 
+    public string Email => Established.Email;
+
     public bool IsAdmin => Established.IsAdmin;
+
+    public int? FamilyId => Established.FamilyId;
 
     private User Established => _user
         ?? throw new InvalidOperationException("No user has been established for this request.");

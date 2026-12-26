@@ -168,7 +168,7 @@ public sealed class PurchaseRevisionStorageTests(PostgresFixture postgres)
         }
 
         using var after = ledger.Services.CreateScope();
-        Assert.Null(await after.ServiceProvider.GetRequiredService<IPurchaseRepository>().FindLatestByInvoiceCode(TestUsers.First, Ikof));
+        Assert.Empty(await after.ServiceProvider.GetRequiredService<IPurchaseRepository>().ListInvoiceCarriers(Reaching.Only(TestUsers.First), [Ikof]));
         var again = await after.ServiceProvider.GetRequiredService<PurchaseService>()
             .Record(s_occurred, 23.40m, [new ExpenseCommand("Lunch", 23.40m, Quantity: 1m, UnitCode: "PCS")]);
         Assert.False(again.AlreadyRecorded);
@@ -185,8 +185,8 @@ public sealed class PurchaseRevisionStorageTests(PostgresFixture postgres)
 
         using var scope = ledger.Services.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<IPurchaseRepository>();
-        var unbounded = await repository.List(TestUsers.First, new PurchaseListQuery(null, null, 0, 50, ExtractionState.NeedsReview));
-        var bounded = await repository.List(TestUsers.First, new PurchaseListQuery(
+        var unbounded = await repository.List(Reaching.Only(TestUsers.First), new PurchaseListQuery(null, null, 0, 50, ExtractionState.NeedsReview));
+        var bounded = await repository.List(Reaching.Only(TestUsers.First), new PurchaseListQuery(
             DateOnly.FromDateTime(s_occurred).AddDays(-1),
             null,
             0,

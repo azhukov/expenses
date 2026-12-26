@@ -156,6 +156,25 @@ namespace Expenses.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Expenses.Domain.Entities.Family", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("families", (string)null);
+                });
+
             modelBuilder.Entity("Expenses.Domain.Entities.Merchant", b =>
                 {
                     b.Property<long>("Id")
@@ -423,6 +442,10 @@ namespace Expenses.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("email");
 
+                    b.Property<int?>("FamilyId")
+                        .HasColumnType("integer")
+                        .HasColumnName("family_id");
+
                     b.Property<bool>("IsAdmin")
                         .HasColumnType("boolean")
                         .HasColumnName("is_admin");
@@ -436,6 +459,9 @@ namespace Expenses.Infrastructure.Persistence.Migrations
                     b.HasIndex("Email")
                         .IsUnique()
                         .HasDatabaseName("ix_users_email");
+
+                    b.HasIndex("FamilyId")
+                        .HasDatabaseName("ix_users_family_id");
 
                     b.HasIndex("McpKeyHash")
                         .IsUnique()
@@ -595,6 +621,15 @@ namespace Expenses.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UnitId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Expenses.Domain.Entities.User", b =>
+                {
+                    b.HasOne("Expenses.Domain.Entities.Family", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_users_families_family_id");
                 });
 
             modelBuilder.Entity("Expenses.Domain.Entities.Category", b =>

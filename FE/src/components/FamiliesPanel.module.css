@@ -1,0 +1,71 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.title {
+  font-size: var(--text-3);
+}
+
+.note {
+  color: var(--colour-ink-muted);
+}
+
+.failed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.failure {
+  color: var(--colour-failure);
+}
+
+.families {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.family {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--colour-surface);
+  border: 1px solid var(--colour-line);
+  border-radius: var(--radius);
+}
+
+.identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.name {
+  min-width: 0;
+  font-size: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.action {
+  composes: button button-quiet from global;
+  align-self: flex-start;
+}
+
+/* Destructive, so in the failure colour, but nothing is lost with an empty family. */
+.delete {
+  composes: button button-quiet from global;
+  color: var(--colour-failure);
+}

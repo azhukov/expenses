@@ -5,9 +5,15 @@ import { createMemoryRouter, RouterProvider, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LedgerError } from '../api/client'
-import { useCategories, useMerchants, usePurchases, useReviewQueue } from '../api/queries'
+import {
+  useCategories,
+  useMerchants,
+  useMyAccount,
+  usePurchases,
+  useReviewQueue,
+} from '../api/queries'
 import { setSignInSession } from '../api/session'
-import type { ExpenseView, MerchantView, PurchaseView } from '../api/types'
+import type { AccountView, ExpenseView, MerchantView, PurchaseView } from '../api/types'
 import { SignIn } from '../auth/signIn'
 import { SignInGate } from '../auth/SignInGate'
 import { FakeGoogle, idToken } from '../test/signInFakes'
@@ -21,6 +27,7 @@ vi.mock('../api/queries', async importOriginal => ({
   useReviewQueue: vi.fn(),
   useMerchants: vi.fn(),
   useCategories: vi.fn(),
+  useMyAccount: vi.fn(),
 }))
 
 vi.mock('../api/reads', async importOriginal => ({
@@ -77,6 +84,9 @@ function purchase(overrides: Partial<PurchaseView>): PurchaseView {
     totalSaving: 0,
     savingPercentage: null,
     extractionState: null,
+    recordedBy: 'owner@example.com',
+    isMine: true,
+    alsoRecordedBy: null,
     ...overrides,
   }
 }
@@ -142,6 +152,23 @@ function givenReviewQueue(data: PurchaseView[]) {
   vi.mocked(useReviewQueue).mockReturnValue(purchasesQuery({ data }))
 }
 
+function givenAccount(state: Partial<UseQueryResult<AccountView, Error>>) {
+  vi.mocked(useMyAccount).mockReturnValue({
+    data: undefined,
+    isPending: false,
+    isError: false,
+    error: null,
+    ...state,
+  } as unknown as UseQueryResult<AccountView, Error>)
+}
+
+const alone: AccountView = {
+  email: 'owner@example.com',
+  isAdmin: false,
+  hasMcpKey: false,
+  family: null,
+}
+
 function homeRouter() {
   return createMemoryRouter(
     [
@@ -174,6 +201,7 @@ beforeEach(() => {
   givenPurchases({ data: purchases })
   givenMerchants({ data: merchants })
   givenReviewQueue([])
+  givenAccount({ data: alone })
   vi.mocked(useCategories).mockReturnValue(referenceQuery({ data: [] }))
 })
 
@@ -316,6 +344,74 @@ describe('An empty ledger', () => {
     renderHome()
 
     expect(screen.getByText('€0.00')).toBeInTheDocument()
+  })
+})
+
+describe('The month is the whole family’s, for someone in one', () => {
+  const shared = [
+    purchase({ id: 5, amount: 120, merchantRaw: 'MARKET' }),
+    purchase({
+      id: 6,
+      amount: 80,
+      merchantRaw: 'BAKERY',
+      recordedBy: 'ana@example.com',
+      isMine: false,
+    }),
+  ]
+
+  function monthHeader() {
+    return screen.getByTestId('month-header')
+  }
+
+  it('A member of a family', () => {
+    givenPurchases({ data: shared })
+    givenAccount({ data: { ...alone, family: { id: 1, name: 'Home' } } })
+
+    renderHome()
+
+    expect(vi.mocked(usePurchases)).toHaveBeenCalledWith(expect.anything(), 'family')
+    expect(within(monthHeader()).getByText('Home')).toBeInTheDocument()
+    expect(within(monthHeader()).getByText('€200.00')).toBeInTheDocument()
+    expect(within(monthHeader()).getByText(/your share/i)).toBeInTheDocument()
+    expect(within(monthHeader()).getByText('€120.00')).toBeInTheDocument()
+  })
+
+  it('A user without a family', () => {
+    renderHome()
+
+    expect(within(monthHeader()).getByText('€49.75')).toBeInTheDocument()
+    expect(within(monthHeader()).getByText('This month')).toBeInTheDocument()
+    expect(within(monthHeader()).queryByText(/share/i)).not.toBeInTheDocument()
+  })
+
+  it('The family cannot be read', () => {
+    givenPurchases({ data: shared })
+    givenAccount({ isError: true, error: new LedgerError('The ledger could not be reached.') })
+
+    renderHome()
+
+    expect(within(monthHeader()).getByText('This month')).toBeInTheDocument()
+    expect(within(monthHeader()).getByText('€120.00')).toBeInTheDocument()
+    expect(within(monthHeader()).queryByText('€200.00')).not.toBeInTheDocument()
+  })
+
+  it('A family member’s purchase is named as theirs', () => {
+    givenPurchases({ data: shared })
+
+    renderHome()
+
+    expect(screen.getByRole('link', { name: /bakery/i })).toHaveTextContent('ana')
+    expect(screen.getByRole('link', { name: /market/i })).not.toHaveTextContent('owner')
+  })
+
+  it('A receipt both members had recorded is marked', () => {
+    givenPurchases({
+      data: [purchase({ id: 7, merchantRaw: 'MARKET', alsoRecordedBy: 'ana@example.com' })],
+    })
+
+    renderHome()
+
+    expect(screen.getByRole('link', { name: /market/i })).toHaveTextContent('Recorded twice')
   })
 })
 

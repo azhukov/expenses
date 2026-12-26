@@ -4,6 +4,10 @@ import { LedgerError } from './client'
 import {
   addUnitAlias,
   addUser,
+  createFamily,
+  deleteFamily,
+  renameFamily,
+  setFamily,
   captureFiscal,
   captureReceipt,
   clearLedger,
@@ -456,7 +460,13 @@ describe('Accepting a purchase as it stands', () => {
 })
 
 describe('Managing users', () => {
-  const friend = { id: 2, email: 'friend@example.com', isAdmin: false, hasMcpKey: false }
+  const friend = {
+    id: 2,
+    email: 'friend@example.com',
+    isAdmin: false,
+    hasMcpKey: false,
+    family: null,
+  }
 
   function request() {
     const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit]
@@ -515,5 +525,53 @@ describe('Managing users', () => {
     expect(failure).toBeInstanceOf(LedgerError)
     expect(failure.code).toBe(code)
     expect(failure.message).toBe('Refused, and why.')
+  })
+})
+
+describe('Managing families', () => {
+  const home = { id: 1, name: 'Home', memberCount: 0 }
+
+  function request() {
+    const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+
+    return { path, method: init.method, body: init.body }
+  }
+
+  it.each([
+    ['creates one by name', () => createFamily('Home'), '/families', 'POST', { name: 'Home' }],
+    ['renames one', () => renameFamily(1, 'Home'), '/families/1', 'PUT', { name: 'Home' }],
+    ['puts a user in one', () => setFamily(2, 1), '/users/2/family', 'PUT', { familyId: 1 }],
+    [
+      'takes a user out, saying so rather than leaving it unsaid',
+      () => setFamily(2, null),
+      '/users/2/family',
+      'PUT',
+      { familyId: null },
+    ],
+  ])('%s', async (_, act, path, method, body) => {
+    respondWith(home, { ok: true, status: 200 })
+
+    await act()
+
+    expect(request()).toEqual({
+      path: `http://ledger.test:9000${path}`,
+      method,
+      body: JSON.stringify(body),
+    })
+  })
+
+  it('deletes one and expects no body back', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 204,
+      json: async () => Promise.reject(new Error('no body')),
+    })
+
+    await expect(deleteFamily(1)).resolves.toBeUndefined()
+
+    expect(request()).toMatchObject({
+      path: 'http://ledger.test:9000/families/1',
+      method: 'DELETE',
+    })
   })
 })

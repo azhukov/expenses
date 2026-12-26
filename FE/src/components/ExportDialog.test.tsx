@@ -20,11 +20,11 @@ const october = new Date(2026, 9, 14, 10, 0, 0)
 
 const csv = new Blob(['﻿purchase_id\r\n'], { type: 'text/csv' })
 
-function renderDialog() {
+function renderDialog(family: string | null = null) {
   const onClose = vi.fn()
   const save = vi.fn()
 
-  render(<ExportDialog onClose={onClose} save={save} now={october} />)
+  render(<ExportDialog onClose={onClose} save={save} now={october} family={family} />)
 
   return { onClose, save }
 }
@@ -198,5 +198,36 @@ describe('The ledger can be exported from the home screen', () => {
 
     expect(onClose).toHaveBeenCalled()
     expect(exported).not.toHaveBeenCalled()
+  })
+})
+
+describe('The export step offers the family’s purchases', () => {
+  it('Exporting the family’s month', async () => {
+    exported.mockResolvedValue(csv)
+    const { save } = renderDialog('Home')
+    expect(screen.getByRole('radio', { name: /only mine/i })).toBeChecked()
+
+    await choose(/^home/i)
+    await userEvent.click(exportButton())
+
+    expect(exported).toHaveBeenCalledWith({ from: '2026-10-01', to: '2026-10-31' }, 'family')
+    await waitFor(() => expect(save).toHaveBeenCalledWith(csv, 'family-expenses-2026-10.csv'))
+  })
+
+  it('exports only the user’s own unless asked', async () => {
+    exported.mockResolvedValue(csv)
+    const { save } = renderDialog('Home')
+
+    await userEvent.click(exportButton())
+
+    expect(exported).toHaveBeenCalledWith({ from: '2026-10-01', to: '2026-10-31' })
+    await waitFor(() => expect(save).toHaveBeenCalledWith(csv, 'expenses-2026-10.csv'))
+  })
+
+  it('A user without a family', () => {
+    renderDialog()
+
+    expect(screen.queryByRole('radio', { name: /only mine/i })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('radio')).toHaveLength(3)
   })
 })

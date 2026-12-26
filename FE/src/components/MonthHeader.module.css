@@ -28,8 +28,11 @@
   border-bottom: 2px solid var(--colour-ink);
 }
 
+/* A family's name may be long; it gives way to the figure. */
 .caption {
+  min-width: 0;
   font-size: var(--text-2);
+  overflow-wrap: anywhere;
 }
 
 .total {
@@ -39,4 +42,19 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
   text-align: right;
+}
+
+/* Below the rule and faded: part of the total above it, not a second total. */
+.share {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+  color: var(--colour-ink-muted);
+  font-size: var(--text-1);
+}
+
+.figure {
+  font-variant-numeric: tabular-nums;
 }

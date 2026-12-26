@@ -11,6 +11,14 @@ public interface ICurrentUser
     /// <exception cref="InvalidOperationException">No user has been established for this request.</exception>
     int Id { get; }
 
+    /// <summary>The address the user is known by to their family (add-families D3).</summary>
+    /// <exception cref="InvalidOperationException">No user has been established for this request.</exception>
+    string Email { get; }
+
     /// <exception cref="InvalidOperationException">No user has been established for this request.</exception>
     bool IsAdmin { get; }
+
+    /// <summary>The family whose purchases the user may read, or null (add-families D1).</summary>
+    /// <exception cref="InvalidOperationException">No user has been established for this request.</exception>
+    int? FamilyId { get; }
 }

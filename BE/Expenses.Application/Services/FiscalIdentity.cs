@@ -20,6 +20,14 @@ namespace Expenses.Application.Services;
 /// </summary>
 public static class FiscalIdentity
 {
+    /// <summary>
+    /// The invoice code a payload names, or null where it is not an address naming one. Unlike
+    /// <see cref="From"/>, plain text is never taken for a code: refusing a purchase rests on this
+    /// (add-families D5).
+    /// </summary>
+    public static string? InvoiceCodeStatedBy(string? payload)
+        => Uri.TryCreate(payload, UriKind.Absolute, out _) ? From(payload).Ikof?.Trim() : null;
+
     public static FiscalIdentifiers From(string payload)
     {
         if (!Uri.TryCreate(payload, UriKind.Absolute, out var url))

@@ -7,6 +7,7 @@ import {
   getPurchase,
   getReceiptImage,
   listCategories,
+  listFamilies,
   listMerchants,
   listPurchases,
   listPurchasesNeedingReview,
@@ -38,6 +39,20 @@ describe('The read functions address the API', () => {
       'http://ledger.test:9000/purchases?from=2026-09-01&to=2026-09-30&skip=0&take=200',
     )
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks for the family's purchases as well only where told to", async () => {
+    await listPurchases({ from: '2026-09-01', to: '2026-09-30' }, 'family')
+
+    expect(requestedPath()).toBe(
+      'http://ledger.test:9000/purchases?from=2026-09-01&to=2026-09-30&skip=0&take=200&scope=family',
+    )
+  })
+
+  it('asks for every family', async () => {
+    await expect(listFamilies()).resolves.toEqual([])
+
+    expect(requestedPath()).toBe('http://ledger.test:9000/families')
   })
 
   it('reads every page of a range, not only the first', async () => {
@@ -126,6 +141,16 @@ describe('The export addresses the API', () => {
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ headers: { accept: 'text/csv' } })
   })
 
+  it("asks for the family's, with a range and without", async () => {
+    await exportPurchases({ from: '2026-10-05', to: '2026-10-12' }, 'family')
+    await exportPurchases(undefined, 'family')
+
+    expect(fetchMock.mock.calls.map(call => call[0] as string)).toEqual([
+      'http://ledger.test:9000/purchases/export?from=2026-10-05&to=2026-10-12&scope=family',
+      'http://ledger.test:9000/purchases/export?scope=family',
+    ])
+  })
+
   it('asks for an inclusive range', async () => {
     await exportPurchases({ from: '2026-10-05', to: '2026-10-12' })
 
@@ -146,7 +171,9 @@ describe('The receipt image is loaded with the token', () => {
 })
 
 describe('Listing the users', () => {
-  const users = [{ id: 1, email: 'owner@example.com', isAdmin: true, hasMcpKey: false }]
+  const users = [
+    { id: 1, email: 'owner@example.com', isAdmin: true, hasMcpKey: false, family: null },
+  ]
 
   it('asks for every user', async () => {
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => users })

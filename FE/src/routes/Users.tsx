@@ -3,10 +3,19 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 
 import { LedgerError, NOT_ADMINISTRATOR } from '../api/client'
-import { queryKeys, useLostAdministrator, useMyAccount, useUsers } from '../api/queries'
-import type { UserView } from '../api/types'
+import {
+  queryKeys,
+  refreshAfterFamilyChange,
+  useFamilies,
+  useLostAdministrator,
+  useMyAccount,
+  useUsers,
+} from '../api/queries'
+import type { FamilyView, UserView } from '../api/types'
 import { addUser, setAdministrator } from '../api/writes'
 import { DeleteUserDialog } from '../components/DeleteUserDialog'
+import { FamiliesPanel } from '../components/FamiliesPanel'
+import { FamilyChoice } from '../components/FamilyChoice'
 import { InvitationActions } from '../components/InvitationActions'
 
 import styles from './Users.module.css'
@@ -24,6 +33,7 @@ export function Users() {
   const account = useMyAccount()
   const isAdmin = account.data?.isAdmin ?? false
   const users = useUsers(isAdmin)
+  const families = useFamilies(isAdmin)
   const lostAdministrator = useLostAdministrator()
   // A reader who has just lost administrator is told that, not offered another try.
   const isRefused = users.error instanceof LedgerError && users.error.code === NOT_ADMINISTRATOR
@@ -32,6 +42,10 @@ export function Users() {
   useEffect(() => {
     lostAdministrator(users.error)
   }, [lostAdministrator, users.error])
+
+  useEffect(() => {
+    lostAdministrator(families.error)
+  }, [lostAdministrator, families.error])
 
   return (
     <main className={styles.page}>
@@ -64,9 +78,19 @@ export function Users() {
           <AddUser users={users.data} />
           <ul className={styles.users}>
             {users.data.map(user => (
-              <UserRow key={user.id} user={user} isSelf={user.email === account.data.email} />
+              <UserRow
+                key={user.id}
+                user={user}
+                families={families.data ?? []}
+                isSelf={user.email === account.data.email}
+              />
             ))}
           </ul>
+          <FamiliesPanel
+            families={families.data}
+            failure={families.isError ? messageOf(families.error) : null}
+            onRetry={() => void families.refetch()}
+          />
         </>
       ) : null}
     </main>
@@ -165,14 +189,16 @@ function AddUser({ users }: AddProps) {
 
 interface RowProps {
   user: UserView
+  families: FamilyView[]
   isSelf: boolean
 }
 
 /**
- * One user. The reader's own row has no actions: a mistaken tap there would shut them out of this
+ * One user. The reader's own row has no actions but the family, which costs them nothing: any other
+ * a mistaken tap there would shut them out of this
  * screen or the whole ledger, and another administrator can do it for them (add-users-screen D6).
  */
-function UserRow({ user, isSelf }: RowProps) {
+function UserRow({ user, families, isSelf }: RowProps) {
   const client = useQueryClient()
   const headingId = useId()
   const [failure, setFailure] = useState<string | null>(null)
@@ -209,6 +235,8 @@ function UserRow({ user, isSelf }: RowProps) {
         {isSelf ? <span className={styles.mark}>You</span> : null}
         {user.isAdmin ? <span className={styles.mark}>Administrator</span> : null}
       </div>
+
+      <FamilyChoice user={user} families={families} />
 
       {isSelf ? null : (
         <>
@@ -248,7 +276,8 @@ function UserRow({ user, isSelf }: RowProps) {
           onClose={() => setIsDeleting(false)}
           onDeleted={() => {
             setIsDeleting(false)
-            void refresh()
+            // Their family, if they had one, has a member fewer.
+            void refreshAfterFamilyChange(client)
           }}
         />
       ) : null}

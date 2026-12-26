@@ -12,4 +12,10 @@ public sealed record ExpenseLineView(
     decimal Amount,
     decimal Quantity,
     string? UnitCode,
-    string? CategoryCode);
+    string? CategoryCode)
+{
+    /// <summary>The address of the user who recorded the purchase (add-families D3).</summary>
+    public required string RecordedBy { get; init; }
+
+    public required bool IsMine { get; init; }
+}

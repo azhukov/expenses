@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 
 import { formatAmount } from '../format/format'
-import { merchantLabel } from '../labels/labels'
+import { accountName, merchantLabel } from '../labels/labels'
 import type { MerchantView, PurchaseView } from '../api/types'
 
 import styles from './PurchaseRow.module.css'
@@ -30,6 +30,10 @@ export function PurchaseRow({ purchase, merchants }: Props) {
           <span className={styles.detail}>
             <span>{lineCount(purchase.expenses.length)}</span>
             {purchase.hasReceiptImage || purchase.fiscal !== null ? <span>Receipt</span> : null}
+            {purchase.isMine ? null : <span>{accountName(purchase.recordedBy)}</span>}
+            {purchase.alsoRecordedBy === null ? null : (
+              <span className={styles.twice}>Recorded twice</span>
+            )}
           </span>
         </div>
         <span className={styles.amount}>{formatAmount(purchase.amount)}</span>

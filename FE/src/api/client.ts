@@ -36,6 +36,12 @@ export class LedgerError extends Error {
 /** The ledger's code for a user who may use the ledger but not manage its users. */
 export const NOT_ADMINISTRATOR = 'auth.not_administrator'
 
+/** Refused because another member of the family recorded the purchase, and only they may change it. */
+export const NOT_OWNER = 'purchase.not_owner'
+
+/** The refusals of one action, not of the account: the user stays signed in after either. */
+const ACTION_REFUSED = new Set<string | null>([NOT_ADMINISTRATOR, NOT_OWNER])
+
 declare global {
   interface Window {
     /** Set by `/config.js`, which the server serving the client writes from its own environment. */
@@ -148,7 +154,8 @@ export async function send<T>(path: string, body: unknown, init?: RequestInit): 
  *   screen, and repeats the request once with the same body. A second 401 ends the session.
  * - A 403 tells sign-in that this account may not use the ledger (`auth.forbidden`), unless it is
  *   `auth.not_administrator`: that user may use the ledger and stays signed in, but may not manage
- *   users (add-users-screen D3). Neither is repeated.
+ *   users (add-users-screen D3). `purchase.not_owner` is exempt for the same reason (add-families).
+ *   None is repeated.
  * - A 401 where the client signs in no-one is reported as missing configuration, because no amount
  *   of retrying will fix it.
  */
@@ -182,7 +189,7 @@ export async function ledgerFetch(path: string, init: RequestInit): Promise<Resp
   if (
     response.status === 403 &&
     session &&
-    (await failureOf(response.clone())).code !== NOT_ADMINISTRATOR
+    !ACTION_REFUSED.has((await failureOf(response.clone())).code)
   ) {
     session.forbidden()
   }

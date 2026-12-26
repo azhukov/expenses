@@ -544,6 +544,9 @@ describe('Editing a saved purchase', () => {
       totalSaving: 0.2,
       savingPercentage: 5.41,
       extractionState: 'NeedsReview',
+      recordedBy: 'owner@example.com',
+      isMine: true,
+      alsoRecordedBy: null,
       ...overrides,
     }
   }

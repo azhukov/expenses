@@ -306,3 +306,44 @@ test against a temporary unguarded transition, before both were kept.
 "The ledger can be cleared from the home screen" (`add-clear-all-expenses`) is removed by this
 change. Its scenarios are replaced by those of "The ledger can be cleared from the settings screen",
 and its four tests moved from `Home.test.tsx` to `Settings.test.tsx` with the control.
+
+## Scenarios added by `add-families`
+
+Users can be put in a family, whose members see each other's purchases and a shared monthly total,
+and in which one receipt is recorded once.
+
+| Scenario | Where |
+| --- | --- |
+| families: everything about creating, renaming, deleting, joining, moving and who may do it | `Expenses.Application.Tests/Users/FamilyManagementTests`, `Expenses.Domain.Tests/FamilyTests`; over HTTP in `Expenses.Integration.Tests/Api/FamilyManagementHttpTests` |
+| user-accounts: "A new user has no family", "Reading one's own family" | `Expenses.Application.Tests/Users/FamilyManagementTests` |
+| families, purchase-recording: "Purchases recorded before joining are shared", "Leaving takes one's purchases along", "Asking for the family without having one", "An administrator outside the family", "Listing the family's month", "Someone outside the family is left out", "Reading a family member's purchase", "Deleting a family member's purchase", "Clearing leaves the family's purchases"; api-surface: "The scope is omitted", "Revising a family member's purchase over HTTP" | `Expenses.Integration.Tests/Api/FamilyPurchasesHttpTests` |
+| receipt-ingestion: "A family member's receipt image", "Re-running a family member's extraction" | `Expenses.Integration.Tests/Api/FamilyPurchasesHttpTests` |
+| ledger-search: "Searching the family's expenses" | `Expenses.Integration.Tests/Search/LedgerOwnershipTests`; over HTTP and MCP in `FamilyPurchasesHttpTests` and `McpFamilyTests` |
+| ledger-export: "A family export says who recorded each line", "Exporting the family's purchases"; api-surface: "A family export is named apart" | `Expenses.Integration.Tests/Api/FamilyPurchasesHttpTests.Exporting_the_familys_purchases` |
+| purchase-recording: the scenarios on one receipt per family, on a purchase that looks the same, and "Matching a family member's purchase", "Correcting a line does not ask again" | `Expenses.Application.Tests/Purchases/FamilyDuplicateTests`; what makes a code exact, in `Extraction/InvoiceCodesTests` |
+| purchase-recording: "Both members confirm at the same time" | `Expenses.Integration.Tests/Persistence/FamilyRaceTests` |
+| purchase-recording: "Two ledgers join with a receipt in common", "One of the two is deleted" | `Expenses.Integration.Tests/Api/FamilyPurchasesHttpTests`; that marking a page costs one query, in `Persistence/RecordedTwiceStorageTests` |
+| receipt-ingestion: "An exact duplicate cannot be confirmed", "A duplicate can still be confirmed", "The same invoice recorded by a family member", "The same invoice recorded by another user" | `Expenses.Application.Tests/Receipts/DuplicateInvoiceTests` |
+| access-control: "Taken out of a family"; api-surface: "The same refusal over either interface", "Listing the family over either interface" | `Expenses.Integration.Tests/Mcp/McpFamilyTests` |
+| api-surface: "Families are not managed over MCP", "Tool descriptions leave the answer to the user" | `Expenses.Integration.Tests/Mcp/McpAdapterTests` |
+| browser-client: "A member of a family", "A user without a family", "The family cannot be read", "A family member's purchase is named as theirs", "A receipt both members had recorded" (in the list) | `FE/src/routes/Home.test.tsx` |
+| browser-client: "Opening a family member's purchase", "A receipt both members had recorded" (on its screen), "A refused change keeps the user signed in" | `FE/src/routes/PurchaseScreen.test.tsx`; the sign-in half in `FE/src/api/client.signIn.test.ts` |
+| browser-client: "A duplicate is blocked", "A duplicate is flagged" | `FE/src/routes/CaptureReview.test.tsx` |
+| browser-client: "Recorded by someone else during the review", "It is a different purchase", "It is the same purchase" | `FE/src/routes/Capture.test.tsx` |
+| browser-client: "The same purchase while editing" | `FE/src/routes/EditPurchase.test.tsx` |
+| browser-client: "Creating a family", "Renaming a family", "Only an empty family can be deleted", "A rejected name", "Confirming", "Cancelling" | `FE/src/routes/Users.test.tsx` |
+| browser-client: "Exporting the family's month", "A user without a family" (the export step) | `FE/src/components/ExportDialog.test.tsx` |
+| The parts together: a family created and joined, its total on home, one receipt refused the second time | `FE/e2e/families.spec.ts`. The stack signs in one user, so two members are covered only by the API's own tests |
+
+This change reverses part of D39 (`add-qr-first-capture`): a receipt whose invoice code is exact on
+both sides can no longer be recorded again. "A duplicate can still be confirmed" now holds only for a
+code read from print, and its test was rewritten accordingly. Two fixtures that recorded one invoice
+code repeatedly were changed for the same reason: `McpAdapterTests` uses a code per receipt, and
+`FE/e2e/fiscal-capture.spec.ts` first deletes what an earlier run left.
+
+The three tests of what a capture's reviewer is told about a family member's invoice were written
+after the code. Each was then seen to fail with the check altered, before the code was restored.
+
+At the end of the change: `Expenses.Domain.Tests` 144 passed; `Expenses.Application.Tests` 426
+passed; `Expenses.Integration.Tests` 598 passed and 2 skipped; the FE suite 592 passed in 36 files;
+the end-to-end suite 9 passed.

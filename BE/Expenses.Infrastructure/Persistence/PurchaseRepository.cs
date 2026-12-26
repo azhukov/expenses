@@ -1,3 +1,5 @@
+using System.Globalization;
+using Expenses.Application.Dtos;
 using Expenses.Application.Interfaces;
 using Expenses.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +15,9 @@ internal sealed class PurchaseRepository(ExpensesDbContext context) : IPurchaseR
         => await context.Purchases.FirstOrDefaultAsync(
             purchase => purchase.Id == id && purchase.UserId == ownerId,
             cancellationToken);
+
+    public async Task<Purchase?> FindWithin(LedgerReach reach, long id, CancellationToken cancellationToken = default)
+        => await Within(reach).FirstOrDefaultAsync(purchase => purchase.Id == id, cancellationToken);
 
     /// <summary>The fast path of the duplicate guard (D4).</summary>
     public async Task<Purchase?> FindByOccurrenceAndAmount(
@@ -55,13 +60,37 @@ internal sealed class PurchaseRepository(ExpensesDbContext context) : IPurchaseR
             cancellationToken);
 
     /// <inheritdoc />
-    public async Task<Purchase?> FindLatestByInvoiceCode(int ownerId, string ikof, CancellationToken cancellationToken = default)
-        => await context.Purchases
-            .Where(purchase => purchase.UserId == ownerId)
-            .Where(purchase => purchase.Fiscal!.FiscalIkofSupplied == ikof
-                || purchase.Fiscal!.FiscalIkofExtracted == ikof)
-            .OrderByDescending(purchase => purchase.OccurredAt)
-            .FirstOrDefaultAsync(cancellationToken);
+    public async Task<IReadOnlyList<InvoiceCarrier>> ListInvoiceCarriers(
+        LedgerReach reach,
+        IReadOnlyCollection<string> codes,
+        CancellationToken cancellationToken = default)
+        => codes.Count == 0
+            ? []
+            : await Within(reach)
+                .AsNoTracking()
+                .Where(purchase => codes.Contains(purchase.Fiscal!.FiscalIkofSupplied!)
+                    || codes.Contains(purchase.Fiscal!.FiscalIkofExtracted!))
+                .OrderByDescending(purchase => purchase.OccurredAt)
+                .ThenByDescending(purchase => purchase.Id)
+                .Select(purchase => new InvoiceCarrier(
+                    purchase.Id,
+                    purchase.UserId,
+                    purchase.OccurredAt,
+                    purchase.Amount,
+                    purchase.Fiscal!))
+                .ToListAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Purchase>> ListByOccurrenceAndAmount(
+        LedgerReach reach,
+        DateTime occurredAt,
+        decimal amount,
+        CancellationToken cancellationToken = default)
+        => await Within(reach)
+            .AsNoTracking()
+            .Where(purchase => purchase.OccurredAt == occurredAt && purchase.Amount == amount)
+            .OrderBy(purchase => purchase.Id)
+            .ToListAsync(cancellationToken);
 
     /// <summary>
     /// Most recent first, paged. Both bounds are inclusive dates as a user reads them, so the
@@ -69,10 +98,10 @@ internal sealed class PurchaseRepository(ExpensesDbContext context) : IPurchaseR
     /// 23:00 on the last day of a month belongs in that month's report.
     /// </summary>
     public async Task<IReadOnlyList<Purchase>> List(
-        int ownerId,
+        LedgerReach reach,
         PurchaseListQuery query,
         CancellationToken cancellationToken = default)
-        => await InRange(context.Purchases.Where(purchase => purchase.UserId == ownerId), query.From, query.To)
+        => await InRange(Within(reach), query.From, query.To)
             .Where(purchase => query.State == null || purchase.Extraction == query.State)
             .OrderByDescending(purchase => purchase.OccurredAt)
             .ThenByDescending(purchase => purchase.Id)
@@ -83,17 +112,50 @@ internal sealed class PurchaseRepository(ExpensesDbContext context) : IPurchaseR
     /// <inheritdoc />
     /// <remarks>Untracked: an export reads, and nothing it reads is written back.</remarks>
     public async Task<IReadOnlyList<Purchase>> ListForExport(
-        int ownerId,
+        LedgerReach reach,
         DateOnly? from,
         DateOnly? to,
         CancellationToken cancellationToken = default)
-        => await InRange(context.Purchases.AsNoTracking().Where(purchase => purchase.UserId == ownerId), from, to)
+        => await InRange(Within(reach).AsNoTracking(), from, to)
             .OrderBy(purchase => purchase.OccurredAt)
             .ThenBy(purchase => purchase.Id)
             .ToListAsync(cancellationToken);
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// Always the codes first, in one order, then the occurrence: taking them in the same order every
+    /// time is what rules out a deadlock. A hash collision only makes two unrelated saves take turns.
+    /// </remarks>
+    public async Task LockForSaving(
+        IReadOnlyCollection<string> codes,
+        DateTime occurredAt,
+        decimal amount,
+        CancellationToken cancellationToken = default)
+    {
+        string[] keys =
+        [
+            .. codes.Order(StringComparer.Ordinal).Select(code => $"invoice:{code}"),
+            string.Create(CultureInfo.InvariantCulture, $"purchase:{occurredAt:yyyy-MM-ddTHH:mm:ss.ffffff}:{amount:0.00}"),
+        ];
+
+        foreach (string key in keys)
+        {
+            await context.Database.ExecuteSqlAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))",
+                cancellationToken);
+        }
+    }
+
     public async Task Add(Purchase purchase, CancellationToken cancellationToken = default)
         => await context.Purchases.AddAsync(purchase, cancellationToken);
+
+    /// <summary><c>user_id = ANY (…)</c>, which the index led by the owner still answers (add-families D2).</summary>
+    private IQueryable<Purchase> Within(LedgerReach reach)
+    {
+        var userIds = reach.UserIds;
+
+        return context.Purchases.Where(purchase => userIds.Contains(purchase.UserId));
+    }
 
     /// <summary>
     /// The one statement of the inclusive range, shared by the listing and the export: the upper

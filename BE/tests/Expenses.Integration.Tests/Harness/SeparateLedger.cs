@@ -69,6 +69,14 @@ public sealed class SeparateLedger : IAsyncDisposable
         return email;
     }
 
+    /// <summary>Puts these users in a family of their own, made for this test.</summary>
+    public async Task<int> Family(params string[] emails)
+    {
+        int family = await Scalar<int>($"INSERT INTO families (name) VALUES ('family {Guid.NewGuid():N}') RETURNING id");
+        await Execute($"UPDATE users SET family_id = {family} WHERE email IN ({string.Join(", ", emails.Select(email => $"'{email}'"))})");
+        return family;
+    }
+
     public async Task<int> UserId(string email)
         => await Scalar<int>($"SELECT id FROM users WHERE email = '{email}'");
 

@@ -26,8 +26,8 @@ public sealed record CaptureResult(
     string? FiscalPayload = null,
 
     /// <summary>
-    /// The purchase already carrying the invoice this capture established, where one does. A warning
-    /// only: it changes neither the outcome nor whether the capture can be confirmed (D39).
+    /// The family's purchase already carrying the invoice this capture established, where one does, and
+    /// whether it prevents confirming this one. It never changes the outcome (D39, add-families D5).
     /// </summary>
     AlreadyRecordedInvoice? AlreadyRecorded = null,
 

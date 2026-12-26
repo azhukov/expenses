@@ -238,7 +238,25 @@ describe('Losing administrator does not end sign-in', () => {
     expect(failure.message).toBe('Only an administrator may manage users.')
   })
 
-  // Guards, true before this rule existed: only the one code is exempt (add-users-screen D3).
+  /** browser-client, "A refused change keeps the user signed in" (add-families D4). */
+  it("a refusal to change a family member's purchase is not reported to sign-in either", async () => {
+    fetchMock.mockResolvedValue(
+      refusal(
+        JSON.stringify({
+          code: 'purchase.not_owner',
+          message: 'Purchase 42 was recorded by ana@example.com, and only they may change it.',
+          fields: { id: 42, recordedBy: 'ana@example.com' },
+        }),
+      ),
+    )
+
+    const failure = (await read('/purchases/42').catch((error: unknown) => error)) as LedgerError
+
+    expect(session.forbiddenCalls).toBe(0)
+    expect(failure.code).toBe('purchase.not_owner')
+  })
+
+  // Guards, true before this rule existed: only those codes are exempt (add-users-screen D3).
   it.each([
     ['an unknown code', JSON.stringify({ code: 'proxy.denied', message: 'No.', fields: {} })],
     ['no JSON body', '<html>Forbidden</html>'],

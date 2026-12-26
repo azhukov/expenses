@@ -12,7 +12,9 @@ import {
   listPurchasesNeedingReview,
   listUnits,
   listUsers,
+  listFamilies,
   type DateRange,
+  type Scope,
 } from './reads'
 import type { AccountView } from './types'
 
@@ -21,7 +23,8 @@ const HOUR = 60 * 60 * 1000
 export const queryKeys = {
   /** Every month's purchases share this prefix, so one invalidation refreshes them all. */
   allPurchases: ['purchases'] as const,
-  purchases: (range: DateRange) => ['purchases', range.from, range.to] as const,
+  purchases: (range: DateRange, scope: Scope = 'mine') =>
+    ['purchases', range.from, range.to, scope] as const,
   purchaseCount: ['purchase-count'] as const,
   /** Singular, so that invalidating every month's list by its prefix never reaches one purchase. */
   purchase: (id: number) => ['purchase', id] as const,
@@ -33,6 +36,8 @@ export const queryKeys = {
   account: ['account'] as const,
   /** Every user of the ledger, which only an administrator may read (add-users-screen). */
   users: ['users'] as const,
+  /** Every family and its size, for administrators as well (add-families). */
+  families: ['families'] as const,
 }
 
 /**
@@ -40,10 +45,10 @@ export const queryKeys = {
  * few — are all derived from this one response rather than from an aggregation endpoint that does
  * not exist (D5).
  */
-export function usePurchases(range: DateRange) {
+export function usePurchases(range: DateRange, scope: Scope = 'mine') {
   return useQuery({
-    queryKey: queryKeys.purchases(range),
-    queryFn: () => listPurchases(range),
+    queryKey: queryKeys.purchases(range, scope),
+    queryFn: () => listPurchases(range, scope),
   })
 }
 
@@ -101,6 +106,30 @@ export function useUsers(enabled: boolean) {
   })
 }
 
+/** Every family, asked for only once the reader is known to be an administrator, as the users are. */
+export function useFamilies(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.families,
+    queryFn: listFamilies,
+    staleTime: 0,
+    enabled,
+  })
+}
+
+/**
+ * After a family is created, renamed or deleted, or someone joins or leaves one: the families and
+ * the users that show them, and what the reader sees through their own, which is the family on their
+ * account and the purchases it shares with them.
+ */
+export async function refreshAfterFamilyChange(client: QueryClient): Promise<void> {
+  await Promise.all([
+    client.invalidateQueries({ queryKey: queryKeys.families }),
+    client.invalidateQueries({ queryKey: queryKeys.users }),
+    client.invalidateQueries({ queryKey: queryKeys.account }),
+    client.invalidateQueries({ queryKey: queryKeys.allPurchases }),
+  ])
+}
+
 /**
  * What to do with a failure to read or manage users: answers whether it means the reader is no longer
  * an administrator, and if so corrects the held account and drops the users (add-users-screen D3).
@@ -121,6 +150,7 @@ export function useLostAdministrator() {
         account => account && { ...account, isAdmin: false },
       )
       client.removeQueries({ queryKey: queryKeys.users })
+      client.removeQueries({ queryKey: queryKeys.families })
       void client.invalidateQueries({ queryKey: queryKeys.account })
 
       return true

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { createMemoryRouter, RouterProvider, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LedgerError } from '../api/client'
@@ -76,11 +76,16 @@ function photographControl() {
   return screen.getByLabelText(/photograph the receipt/i)
 }
 
+function PurchaseRoute() {
+  return <p>Purchase {useParams().id}</p>
+}
+
 function renderAt(options: { strict?: boolean } = {}) {
   const router = createMemoryRouter(
     [
       { path: '/capture', element: <Capture /> },
       { path: '/', element: <p>Home</p> },
+      { path: '/purchases/:id', element: <PurchaseRoute /> },
     ],
     { initialEntries: ['/capture'] },
   )
@@ -1057,5 +1062,94 @@ describe('Capture starts with a token that will last', () => {
 
     await waitFor(() => expect(scanning).toHaveBeenCalled())
     expect(google.prompts).toBe(0)
+  })
+})
+
+/** What the ledger says of the purchase a confirmation repeats, or appears to (add-families D6). */
+function repeats(code: string, purchaseId = 41) {
+  return new LedgerError('The ledger names the purchase in its own words.', {
+    code,
+    status: 409,
+    fields: {
+      purchaseId,
+      occurredAt: '2026-08-29T14:59:00',
+      amount: 8.48,
+      recordedBy: 'ana@example.com',
+      isMine: false,
+    },
+  })
+}
+
+describe('An invoice recorded by someone else during the review', () => {
+  it('Recorded by someone else during the review', async () => {
+    record.mockRejectedValue(repeats('purchase.invoice_already_recorded'))
+    const confirm = await reviewOf()
+
+    await userEvent.click(confirm)
+
+    const blocked = await screen.findByTestId('already-recorded')
+    expect(blocked).toHaveTextContent(/ana already recorded this receipt/i)
+    expect(blocked).toHaveTextContent('29 Aug 2026')
+    expect(blocked).toHaveTextContent('€8.48')
+    expect(within(blocked).getByRole('link', { name: /open that purchase/i })).toHaveAttribute(
+      'href',
+      '/purchases/41',
+    )
+    expect(confirm).toBeDisabled()
+  })
+})
+
+describe('A possible duplicate is put to the user', () => {
+  async function asked() {
+    record.mockRejectedValueOnce(repeats('purchase.possible_duplicate'))
+    const confirm = await reviewOf()
+    await userEvent.click(confirm)
+
+    return await screen.findByRole('group', { name: /same purchase/i })
+  }
+
+  it('says who recorded the match, when and for how much, and prefers neither answer', async () => {
+    const question = await asked()
+
+    expect(question).toHaveTextContent('ana')
+    expect(question).toHaveTextContent('29 Aug 2026, 14:59')
+    expect(question).toHaveTextContent('€8.48')
+    const answers = within(question).getAllByRole('button')
+    expect(answers).toHaveLength(2)
+    expect(answers[0].className).toBe(answers[1].className)
+    expect(question).not.toContainElement(document.activeElement as HTMLElement)
+  })
+
+  it('It is a different purchase', async () => {
+    record.mockResolvedValue({ id: 9 } as never)
+    const question = await asked()
+
+    await userEvent.click(within(question).getByRole('button', { name: /different/i }))
+
+    await waitFor(() => expect(record).toHaveBeenCalledTimes(2))
+    expect(record.mock.calls[1][0]).toEqual({ ...record.mock.calls[0][0], notDuplicateOf: [41] })
+    expect(await screen.findByText('Home')).toBeInTheDocument()
+  })
+
+  it('asks again about a second match, keeping the first answer', async () => {
+    const question = await asked()
+    record.mockRejectedValueOnce(repeats('purchase.possible_duplicate', 52))
+    record.mockResolvedValue({ id: 9 } as never)
+
+    await userEvent.click(within(question).getByRole('button', { name: /different/i }))
+    await waitFor(() => expect(record).toHaveBeenCalledTimes(2))
+    await userEvent.click(await screen.findByRole('button', { name: /different/i }))
+
+    await waitFor(() => expect(record).toHaveBeenCalledTimes(3))
+    expect(record.mock.calls[2][0].notDuplicateOf).toEqual([41, 52])
+  })
+
+  it('It is the same purchase', async () => {
+    const question = await asked()
+
+    await userEvent.click(within(question).getByRole('button', { name: /^(yes, )?the same/i }))
+
+    expect(await screen.findByText('Purchase 41')).toBeInTheDocument()
+    expect(record).toHaveBeenCalledTimes(1)
   })
 })

@@ -39,6 +39,9 @@ function purchase(overrides: Partial<PurchaseView>): PurchaseView {
     totalSaving: 0,
     savingPercentage: null,
     extractionState: null,
+    recordedBy: 'owner@example.com',
+    isMine: true,
+    alsoRecordedBy: null,
     ...overrides,
   }
 }

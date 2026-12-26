@@ -6,7 +6,7 @@ in-memory.
 
 ## Entities and nothing else (D22)
 
-**Every type in this project is an entity, or a value one owns.** Nine of them:
+**Every type in this project is an entity, or a value one owns.** Ten of them:
 
 | Type | Role |
 | --- | --- |
@@ -17,6 +17,7 @@ in-memory.
 | [Receipt.cs](Receipt.cs) | A value **inside** `Purchase`: the reference to its stored image file. Never the bytes, and never a row of its own (D11). |
 | [FiscalInvoice.cs](FiscalInvoice.cs) | A value **inside** `Purchase`, independent of the image: the fiscal QR payload and the identifiers read from it or answered for it (D35). |
 | [User.cs](User.cs) | Someone the ledger admits: a lower-cased email, whether an administrator, and the hash of their MCP key — never the key. Purchases name their owner by `UserId` (add-users). |
+| [Family.cs](Family.cs) | A named group of users who can read each other's purchases. Users name it by `FamilyId`; purchases never do (add-families). |
 | [Extraction/ExtractionResult.cs](Extraction/ExtractionResult.cs) | `ExtractionResult` and `ExtractionCandidate` — unconfirmed suggestions, held apart from the aggregate (D12). |
 
 Nothing else is added here. Not a value object, not a wrapper over a single primitive (`Money`,

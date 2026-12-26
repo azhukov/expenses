@@ -15,7 +15,7 @@ public sealed class ExpenseSearchServiceTests
 
     private readonly RecordingLedgerSearch _search = new();
 
-    private ExpenseSearchService Subject => new(_search, new InMemoryLedger());
+    private ExpenseSearchService Subject => new(_search, new InMemoryLedger().Reaches);
 
     [Theory]
     [InlineData("")]

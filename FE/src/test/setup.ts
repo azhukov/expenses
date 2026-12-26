@@ -1,4 +1,10 @@
 import '@testing-library/jest-dom/vitest'
+import { configure } from '@testing-library/react'
+
+// How long `findBy` and `waitFor` wait. A file's first render can take two seconds on a busy machine,
+// and the default of one then fails a screen that is right. Below Vitest's own five, so that what is
+// missing is still what gets reported.
+configure({ asyncUtilTimeout: 4000 })
 
 // The shared button styles are global (main.tsx loads them), and screens compose them by name, so
 // the touch-target assertions only see a button's size if the sheet is in the document.

@@ -14,7 +14,8 @@ namespace Expenses.Integration.Tests.Search;
 /// Scenarios from ledger-search, "Expense search sees only the caller's expenses", and from
 /// ledger-export, "An export contains only the caller's purchases" (add-users D5, D8). Search is the
 /// one place the owner is a predicate in hand-written SQL rather than a parameter the compiler insists
-/// on, which is why each path is driven here by two real users over the real database.
+/// on, which is why each path is driven here by real users over the real database. With add-families,
+/// also "Searching the family's expenses", which leaves out whoever is outside the family.
 /// </summary>
 [Collection(PostgresCollection.Name)]
 public sealed class LedgerOwnershipTests(PostgresFixture postgres) : IAsyncLifetime
@@ -108,6 +109,36 @@ public sealed class LedgerOwnershipTests(PostgresFixture postgres) : IAsyncLifet
         Assert.DoesNotContain(exported, line => line.PurchaseId == owners);
     }
 
+    [Fact]
+    public async Task Searching_the_familys_expenses()
+    {
+        int partner = await Scalar<int>("INSERT INTO users (email, is_admin) VALUES ('partner@example.com', false) RETURNING id");
+        int family = await Scalar<int>("INSERT INTO families (name) VALUES ('Home') RETURNING id");
+        await Scalar<int>($"UPDATE users SET family_id = {family} WHERE id IN ({_owner}, {partner}) RETURNING id");
+        long owners = await Record(_owner, "HLJEB", 1.00m);
+        long partners = await Record(partner, "HLJEB", 2.00m);
+        long friends = await Record(_friend, "HLJEB", 4.00m);
+        await Refresh();
+
+        _user.FamilyId = family;
+        var group = Assert.Single(
+            await As(partner, search => search.SearchGroups("hljeb", scope: LedgerScope.Family)),
+            group => group.Description == "HLJEB");
+        var lines = await As(partner, search => search.Lines(["HLJEB"], scope: LedgerScope.Family));
+        var own = await As(partner, search => search.Lines(["HLJEB"]));
+
+        Assert.Equal(2, group.LineCount);
+        Assert.Equal(3.00m, group.Total);
+        Assert.Equal([owners, partners], lines.Select(line => line.PurchaseId));
+        Assert.Equal([false, true], lines.Select(line => line.IsMine));
+        Assert.Equal("user-" + partner + "@example.com", lines[1].RecordedBy);
+        Assert.Equal([partners], own.Select(line => line.PurchaseId));
+
+        _user.FamilyId = null;
+        var alone = await As(_friend, search => search.Lines(["HLJEB"], scope: LedgerScope.Family));
+        Assert.Equal([friends], alone.Select(line => line.PurchaseId));
+    }
+
     private async Task<long> Record(int userId, string description, decimal amount)
     {
         _user.Id = userId;
@@ -146,6 +177,10 @@ public sealed class LedgerOwnershipTests(PostgresFixture postgres) : IAsyncLifet
     {
         public int Id { get; set; } = TestUsers.First;
 
+        public string Email => $"user-{Id}@example.com";
+
         public bool IsAdmin => Id == TestUsers.First;
+
+        public int? FamilyId { get; set; }
     }
 }

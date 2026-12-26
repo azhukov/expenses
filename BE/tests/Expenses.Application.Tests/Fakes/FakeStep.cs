@@ -34,6 +34,10 @@ internal sealed class FakeStep(
     public static FakeStep Retrieving(string name, ExtractionStepResult result, FiscalIdentifiers identifiers)
         => new(name, _ => result.Carrying(identifiers, FiscalInvoice.FiscalSource.RetrievedFromService, null));
 
+    /// <summary>A step that read the invoice code as printed text, which is never exact (D20).</summary>
+    public static FakeStep ReadingText(string name, ExtractionStepResult result, FiscalIdentifiers identifiers)
+        => new(name, _ => result.Carrying(identifiers, FiscalInvoice.FiscalSource.ReadAsText, null));
+
     /// <summary>
     /// A step that established fiscal identity but read no lines: the run continues past it,
     /// carrying what it found (D29).

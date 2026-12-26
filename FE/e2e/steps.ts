@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 
-import { expect, type Page } from '@playwright/test'
+import { type APIRequestContext, expect, type Page } from '@playwright/test'
 
 export const receipt = fileURLToPath(new URL('./fixtures/receipt.jpg', import.meta.url))
 
@@ -83,4 +83,78 @@ export async function confirmByHand(page: Page, merchant: string, amount: number
   await expect(row).toContainText(formatted(amount))
   // The receipt travelled with the confirmation; the row says so.
   await expect(row).toContainText('Receipt')
+}
+
+/** What the fiscal code on a receipt with this invoice code reads as. */
+export function payloadFor(ikof: string): string {
+  return (
+    `https://mapr.tax.gov.me/ic/#/verify?iic=${ikof}` +
+    '&tin=02365928&crtd=2026-08-29T14:59:22+02:00&prc=59.65'
+  )
+}
+
+type Captured = { state: string; fiscalPayload: string | null; supplied: { ikof: string | null } }
+
+/**
+ * Points the camera at a code carrying `payload`, and returns what the ledger answered to each
+ * capture, keyed by path.
+ *
+ * The scanner library reads through the browser's own BarcodeDetector where there is one, so a
+ * detector that "sees" this payload in every frame drives the real scanner module end to end, with
+ * nothing in the client replaced (D40). The ledger's answer is read rather than the request because
+ * the browser streams a multipart body that the test cannot read, and the answer echoes the payload
+ * it was handed and the identifiers it parsed from it.
+ */
+export async function aimedAt(page: Page, payload: string): Promise<Map<string, Captured>> {
+  await page.addInitScript(read => {
+    class Detector {
+      static getSupportedFormats() {
+        return Promise.resolve(['qr_code'])
+      }
+
+      detect() {
+        return Promise.resolve([
+          {
+            rawValue: read,
+            format: 'qr_code',
+            boundingBox: new DOMRectReadOnly(0, 0, 10, 10),
+            cornerPoints: [
+              { x: 0, y: 0 },
+              { x: 10, y: 0 },
+              { x: 10, y: 10 },
+              { x: 0, y: 10 },
+            ],
+          },
+        ])
+      }
+    }
+
+    Object.defineProperty(window, 'BarcodeDetector', { value: Detector })
+  }, payload)
+
+  const captured = new Map<string, Captured>()
+  page.on('response', async response => {
+    const path = new URL(response.url()).pathname
+    if (response.request().method() === 'POST' && path.startsWith('/receipts/capture')) {
+      captured.set(path, (await response.json()) as never)
+    }
+  })
+
+  return captured
+}
+
+/** Deletes whatever purchase carries this invoice, so that it can be recorded again. */
+export async function forgetInvoice(request: APIRequestContext, ikof: string) {
+  const api = process.env.API_URL ?? 'http://localhost:5082'
+  const listed = await request.get(`${api}/purchases?take=200`)
+  expect(listed.ok()).toBe(true)
+
+  for (const purchase of (await listed.json()) as {
+    id: number
+    fiscal: { ikof: string } | null
+  }[]) {
+    if (purchase.fiscal?.ikof === ikof) {
+      expect((await request.delete(`${api}/purchases/${purchase.id}`)).ok()).toBe(true)
+    }
+  }
 }

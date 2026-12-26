@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { CaptureResult } from '../api/types'
+import type { AlreadyRecordedInvoice, CaptureResult } from '../api/types'
 import { describeWhen } from '../format/format'
 
 import { CaptureReview } from './CaptureReview'
@@ -70,11 +71,23 @@ function captured(overrides: Record<string, unknown> = {}): CaptureResult {
   }
 }
 
+/** The purchase that carries the capture's invoice already, recorded by another family member. */
+const earlier: AlreadyRecordedInvoice = {
+  purchaseId: 41,
+  occurredAt: '2026-08-29T14:59:22',
+  amount: 8.48,
+  recordedBy: 'ana@example.com',
+  isMine: false,
+  preventsConfirmation: true,
+}
+
 function show(capture: CaptureResult = captured()) {
   const onConfirm = vi.fn()
 
   render(
-    <CaptureReview capture={capture} onConfirm={onConfirm} failure={null} isConfirming={false} />,
+    <MemoryRouter>
+      <CaptureReview capture={capture} onConfirm={onConfirm} failure={null} isConfirming={false} />
+    </MemoryRouter>,
   )
 
   return { onConfirm, confirm: screen.getByRole('button', { name: /confirm/i }) }
@@ -356,7 +369,7 @@ describe('An invoice already recorded is flagged at review', () => {
   it('states that the invoice appears to be recorded already, with that purchase date, and still confirms', async () => {
     const occurredAt = '2026-08-29T14:59:22'
     const { onConfirm, confirm } = show(
-      captured({ alreadyRecorded: { purchaseId: 41, occurredAt } }),
+      captured({ alreadyRecorded: { ...earlier, occurredAt, preventsConfirmation: false } }),
     )
 
     const warning = screen.getByTestId('already-recorded')
@@ -366,6 +379,36 @@ describe('An invoice already recorded is flagged at review', () => {
     await userEvent.click(confirm)
 
     expect(onConfirm).toHaveBeenCalled()
+  })
+
+  it('A duplicate is blocked', async () => {
+    const { onConfirm, confirm } = show(captured({ alreadyRecorded: earlier }))
+
+    const blocked = screen.getByTestId('already-recorded')
+    expect(blocked).toHaveTextContent(/ana already recorded this receipt/i)
+    expect(blocked).toHaveTextContent('29 Aug 2026')
+    expect(blocked).toHaveTextContent('€8.48')
+    expect(within(blocked).getByRole('link', { name: /open that purchase/i })).toHaveAttribute(
+      'href',
+      '/purchases/41',
+    )
+    expect(confirm).toBeDisabled()
+
+    // Enter in a field submits a form whose button is disabled in some browsers; nothing may go.
+    fireEvent.submit(confirm.closest('form') as HTMLFormElement)
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
+
+  it('says so where the earlier purchase is the reader’s own', () => {
+    show(
+      captured({
+        alreadyRecorded: { ...earlier, recordedBy: 'owner@example.com', isMine: true },
+      }),
+    )
+
+    expect(screen.getByTestId('already-recorded')).toHaveTextContent(
+      /you already recorded this receipt/i,
+    )
   })
 
   it('shows no duplicate warning when the response names no earlier purchase', () => {

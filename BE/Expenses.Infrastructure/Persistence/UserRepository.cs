@@ -38,5 +38,17 @@ internal sealed class UserRepository(ExpensesDbContext context) : IUserRepositor
     public async Task Add(User user, CancellationToken cancellationToken = default)
         => await context.Users.AddAsync(user, cancellationToken);
 
+    public async Task<IReadOnlyList<User>> ListMembers(int familyId, CancellationToken cancellationToken = default)
+        => await context.Users
+            .Where(user => user.FamilyId == familyId)
+            .OrderBy(user => user.Email)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyDictionary<int, int>> CountMembers(CancellationToken cancellationToken = default)
+        => await context.Users
+            .Where(user => user.FamilyId != null)
+            .GroupBy(user => user.FamilyId!.Value)
+            .ToDictionaryAsync(members => members.Key, members => members.Count(), cancellationToken);
+
     public void Remove(User user) => context.Users.Remove(user);
 }

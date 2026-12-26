@@ -31,6 +31,7 @@ public sealed class PurchasesController : ControllerBase
             [.. request.Expenses.Select(expense => expense.ToCommand())],
             request.Merchant?.ToCommand(),
             request.Capture?.ToCommand(),
+            request.NotDuplicateOf,
             cancellationToken);
 
         var response = RecordPurchaseResponse.Of(result);
@@ -52,7 +53,8 @@ public sealed class PurchasesController : ControllerBase
 
     /// <summary>
     /// Lists purchases in an occurrence date range, most recent first. A <c>state</c> keeps only
-    /// purchases in that extraction state, across every date unless a range is also given.
+    /// purchases in that extraction state, across every date unless a range is also given. A
+    /// <c>scope</c> of <c>family</c> lists every member's; without one, only the caller's.
     /// </summary>
     [HttpGet]
     [EndpointName("ListPurchases")]
@@ -62,8 +64,9 @@ public sealed class PurchasesController : ControllerBase
         [FromQuery] int? skip,
         [FromQuery] int? take,
         [FromQuery] Purchase.ExtractionState? state,
+        [FromQuery] LedgerScope? scope,
         [FromServices] PurchaseService purchases,
-        CancellationToken cancellationToken) => Ok(await purchases.List(from, to, skip ?? 0, take, state, cancellationToken));
+        CancellationToken cancellationToken) => Ok(await purchases.List(from, to, skip ?? 0, take, state, scope ?? LedgerScope.Mine, cancellationToken));
 
     /// <summary>
     /// Revises a purchase as a whole: occurrence, amount, merchant and lines are replaced together.
@@ -85,6 +88,7 @@ public sealed class PurchasesController : ControllerBase
             request.Amount,
             [.. request.Expenses.Select(expense => expense.ToCommand())],
             request.Merchant?.ToCommand(),
+            request.NotDuplicateOf,
             cancellationToken));
     }
 
@@ -114,7 +118,8 @@ public sealed class PurchasesController : ControllerBase
     /// HTTP-only: an assistant reads the same rows through the listing. The body is built whole
     /// before anything is sent, so an inverted range still leaves as the standard JSON error. The CSV
     /// is described as the success response rather than declared with <c>[Produces]</c>, which would
-    /// force a binding failure to be negotiated as CSV and refused with 406 instead of reported.
+    /// force a binding failure to be negotiated as CSV and refused with 406 instead of reported. A
+    /// <c>scope</c> of <c>family</c> exports every member's, with who recorded each line.
     /// </summary>
     [HttpGet("export")]
     [EndpointName("ExportPurchases")]
@@ -122,12 +127,14 @@ public sealed class PurchasesController : ControllerBase
     public async Task<IActionResult> Export(
         [FromQuery] DateOnly? from,
         [FromQuery] DateOnly? to,
+        [FromQuery] LedgerScope? scope,
         [FromServices] PurchaseService purchases,
         CancellationToken cancellationToken)
     {
-        var lines = await purchases.Export(from, to, cancellationToken);
+        var covered = scope ?? LedgerScope.Mine;
+        var lines = await purchases.Export(from, to, covered, cancellationToken);
 
-        return File(LedgerCsv.Write(lines), "text/csv; charset=utf-8", ExportFileName(from, to));
+        return File(LedgerCsv.Write(lines, covered), "text/csv; charset=utf-8", ExportFileName(from, to, covered));
     }
 
     /// <summary>How many purchases the ledger holds, across every date.</summary>
@@ -166,13 +173,18 @@ public sealed class PurchasesController : ControllerBase
     }
 
     /// <summary>
-    /// Named for the range so that two downloads do not overwrite each other. A presentation detail
+    /// Named for the range, and for the family where it covers one, so that two downloads do not
+    /// overwrite each other. A presentation detail
     /// of HTTP rather than a ledger rule, which is why it is here.
     /// </summary>
-    private static string ExportFileName(DateOnly? from, DateOnly? to)
-        => from is null && to is null
-            ? "expenses-all.csv"
-            : $"expenses-{Bound(from, "earliest")}-to-{Bound(to, "latest")}.csv";
+    private static string ExportFileName(DateOnly? from, DateOnly? to, LedgerScope scope)
+    {
+        string kind = scope is LedgerScope.Family ? "family-expenses" : "expenses";
+
+        return from is null && to is null
+            ? $"{kind}-all.csv"
+            : $"{kind}-{Bound(from, "earliest")}-to-{Bound(to, "latest")}.csv";
+    }
 
     private static string Bound(DateOnly? date, string open)
         => date?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? open;

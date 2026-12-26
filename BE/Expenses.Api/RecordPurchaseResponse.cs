@@ -21,6 +21,13 @@ public sealed record RecordPurchaseResponse(
     MerchantView? Merchant,
     bool MerchantNewlyAdded)
 {
+    /// <summary>The address of the user who recorded it, and whether that is the caller (add-families D3).</summary>
+    public required string RecordedBy { get; init; }
+
+    public required bool IsMine { get; init; }
+
+    public string? AlsoRecordedBy { get; init; }
+
     /// <summary>The fiscal invoice the purchase was recorded against, apart from its image (D41).</summary>
     public FiscalInvoiceView? Fiscal { get; init; }
 
@@ -43,6 +50,9 @@ public sealed record RecordPurchaseResponse(
         result.Merchant,
         result.MerchantNewlyAdded)
     {
+        RecordedBy = result.Purchase.RecordedBy,
+        IsMine = result.Purchase.IsMine,
+        AlsoRecordedBy = result.Purchase.AlsoRecordedBy,
         Fiscal = result.Purchase.Fiscal,
         ExtractionState = result.Purchase.ExtractionState,
         Warnings = result.Warnings,

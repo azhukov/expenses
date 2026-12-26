@@ -52,6 +52,9 @@ function needing(
     totalSaving: 0,
     savingPercentage: null,
     extractionState: 'NeedsReview',
+    recordedBy: 'owner@example.com',
+    isMine: true,
+    alsoRecordedBy: null,
     ...overrides,
   }
 }

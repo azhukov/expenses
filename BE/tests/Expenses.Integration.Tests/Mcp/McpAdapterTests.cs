@@ -65,6 +65,24 @@ public sealed class McpAdapterTests(PostgresFixture postgres) : IAsyncLifetime
     }
 
     /// <summary>
+    /// api-surface, "Tool descriptions leave the answer to the user" (add-families D7): an assistant that
+    /// set the answer itself would wave through what the question exists to catch.
+    /// </summary>
+    [Fact]
+    public async Task Tool_descriptions_leave_the_answer_to_the_user()
+    {
+        var tools = (await _mcp.Client.ListToolsAsync()).ToDictionary(tool => tool.Name);
+
+        foreach (string name in new[] { "record_purchase", "confirm_capture", "update_purchase" })
+        {
+            Assert.Contains("ask the user", tools[name].Description, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("notDuplicateOf", tools[name].JsonSchema.GetRawText(), StringComparison.Ordinal);
+        }
+
+        Assert.Contains("cannot be recorded again", tools["confirm_capture"].Description, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// api-surface, "Tool descriptions guide the judgement": scores are relative, and which results
     /// answer a question is the assistant's call, not a cutoff the backend made.
     /// </summary>
@@ -80,6 +98,13 @@ public sealed class McpAdapterTests(PostgresFixture postgres) : IAsyncLifetime
             Assert.Contains("judge", description, StringComparison.Ordinal);
         }
     }
+
+    /// <summary>api-surface, "Families are not managed over MCP" (add-families D10).</summary>
+    [Fact]
+    public async Task Families_are_not_managed_over_mcp()
+        => Assert.DoesNotContain(
+            await _mcp.Client.ListToolsAsync(),
+            tool => tool.Name.Contains("famil", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// api-surface, "Clearing is not offered over MCP". Clearing the ledger is HTTP-only on purpose:
@@ -414,10 +439,12 @@ public sealed class McpAdapterTests(PostgresFixture postgres) : IAsyncLifetime
 
     private async Task<long> GivenExtractedReceipt()
     {
+        // An invoice of its own each time: one is recorded only once (add-families D6).
+        string ikof = $"MCP-IKOF-{Guid.NewGuid():N}";
         var captured = await _mcp.Resolve<ReceiptService>().Capture(
             [0xFF, 0xD8, 0xFF, 0xE0, (byte)s_sequence, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x04],
-            new FiscalIdentifiers("MCP-IKOF-1"),
-            "https://mapr.tax.gov.me/ic/#/verify?iic=MCP-IKOF-1");
+            new FiscalIdentifiers(ikof),
+            $"https://mapr.tax.gov.me/ic/#/verify?iic={ikof}");
 
         // A receipt is addressed by its purchase; there is no image identifier anywhere (D11).
         var recorded = await _mcp.Resolve<PurchaseService>().Record(

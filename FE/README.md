@@ -151,9 +151,10 @@ sends it as `Authorization: Bearer` (add-google-sign-in).
   [src/api/client.ts](src/api/client.ts). A 401 asks Google for a new token silently, then, if Google
   needs the user, shows "Sign in again" over the current screen without unmounting it, and repeats
   the request once with the same body. Nothing typed on a review is lost.
-- **A 403 ends sign-in, with one exception.** `auth.forbidden` means the account is not a user of the
+- **A 403 ends sign-in, with two exceptions.** `auth.forbidden` means the account is not a user of the
   ledger: the sign-in screen names it. `auth.not_administrator` means a user who may not manage users:
-  they stay signed in, and the users screen says so (add-users-screen).
+  they stay signed in, and the users screen says so (add-users-screen). `purchase.not_owner` means the
+  purchase is a family member's, and is reported where the change was tried (add-families).
 - **Capture renews early.** Opening capture with under ten minutes left starts a silent renewal,
   without waiting for it, because nothing may stand between the capture action and the camera.
 - **The receipt image is fetched**, not pointed at, because an `<img>` cannot carry the token.
@@ -191,8 +192,31 @@ offered it, but that is a convenience: the API is what decides.
   without one. The invitation grants nothing; being added is what lets a person in.
 - **The invitation carries the address the client is open at**, so invite from the deployed client: one
   sent from `localhost` points at `localhost`.
-- **Your own row has no actions**, so nobody locks themselves out by mistake. Another administrator
-  can demote or delete you.
+- **Your own row has no actions but the family**, so nobody locks themselves out by mistake. Another
+  administrator can demote or delete you.
+- **Families are managed here too**: created, renamed, and deleted once empty. Putting someone in one
+  asks first, because it opens everything its members ever recorded to each other. Taking them out
+  does not.
+
+## Families
+
+Members of a family share a monthly total and see each other's purchases (add-families). There is no
+limit to set: the budget is the total.
+
+- **Home shows the family's total** under the family's name, with the reader's own share beneath. It
+  reads the month once, with `scope=family`, and derives the share from each purchase's `isMine`. The
+  family's name comes from `/me`; until that is read, only the reader's own total is shown.
+- **A member's purchase is read-only.** Its row and screen name who recorded it (the part before the
+  `@`), and only they can edit, accept or delete it.
+- **One receipt is recorded once per family.** Where the invoice code is exact on both sides, the review
+  names the earlier purchase and cannot be confirmed. Where a code was only read from print, it is a
+  warning.
+- **A purchase that looks like another member's is a question**, asked by `DuplicateQuestion` on the
+  review and the edit form alike. Neither answer is preselected. "A different purchase" sends the
+  same values again with that purchase in `notDuplicateOf`.
+- **Receipts both had recorded before joining** stay, counted twice in the total and marked "Recorded
+  twice" until one of them is deleted.
+- **Export** offers the family's purchases to someone in one, saved as `family-expenses-….csv`.
 
 ## Layout
 

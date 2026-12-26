@@ -13,12 +13,17 @@ namespace Expenses.Application.Services;
 public sealed class UserService(
     IUserRepository users,
     IPurchaseRepository purchases,
+    IFamilyRepository families,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser)
 {
     /// <summary>The caller's own account, never the key itself.</summary>
     public async Task<AccountView> Me(CancellationToken cancellationToken = default)
-        => AccountView.Of(await Current(cancellationToken));
+    {
+        var user = await Current(cancellationToken);
+
+        return AccountView.Of(user, await FamilyOf(user, cancellationToken));
+    }
 
     /// <summary>
     /// A new key for the caller, replacing any previous one, which stops working at once. The answer is
@@ -39,7 +44,10 @@ public sealed class UserService(
     {
         RequireAdministrator();
 
-        return [.. (await users.List(cancellationToken)).Select(UserView.Of)];
+        var named = (await families.List(cancellationToken)).ToDictionary(family => family.Id, FamilyReference.Of);
+
+        return [.. (await users.List(cancellationToken))
+            .Select(user => UserView.Of(user, user.FamilyId is { } family ? named[family] : null))];
     }
 
     /// <summary>Admits an address as a user who is not an administrator.</summary>
@@ -72,7 +80,33 @@ public sealed class UserService(
         await users.Add(user, cancellationToken);
         await unitOfWork.SaveChanges(cancellationToken);
 
-        return UserView.Of(user);
+        return UserView.Of(user, family: null);
+    }
+
+    /// <summary>
+    /// Puts a user in a family, moves them to another, or with null takes them out. Their purchases go
+    /// with them, past ones included, because a purchase belongs to a family only through its owner
+    /// (add-families D1).
+    /// </summary>
+    public async Task<UserView> SetFamily(int id, int? familyId, CancellationToken cancellationToken = default)
+    {
+        RequireAdministrator();
+
+        var user = await Require(id, cancellationToken);
+
+        if (familyId is { } joined)
+        {
+            var family = await families.Require(joined, cancellationToken);
+            user.JoinFamily(family.Id);
+        }
+        else
+        {
+            user.LeaveFamily();
+        }
+
+        await unitOfWork.SaveChanges(cancellationToken);
+
+        return UserView.Of(user, await FamilyOf(user, cancellationToken));
     }
 
     /// <summary>
@@ -99,7 +133,7 @@ public sealed class UserService(
                 }
 
                 await unitOfWork.SaveChanges(cancellation);
-                return UserView.Of(user);
+                return UserView.Of(user, await FamilyOf(user, cancellation));
             },
             cancellationToken);
     }
@@ -141,14 +175,12 @@ public sealed class UserService(
     }
 
     private void RequireAdministrator()
-    {
-        if (!currentUser.IsAdmin)
-        {
-            throw ExpensesException.For(
-                ApplicationErrors.NotAdministrator,
-                "Only an administrator may manage users.");
-        }
-    }
+        => Administration.Require(currentUser, "Only an administrator may manage users.");
+
+    private async Task<FamilyReference?> FamilyOf(User user, CancellationToken cancellationToken)
+        => user.FamilyId is { } id && await families.FindById(id, cancellationToken) is { } family
+            ? FamilyReference.Of(family)
+            : null;
 
     /// <summary>
     /// The count locks every administrator's row until the transaction ends, so two administrators

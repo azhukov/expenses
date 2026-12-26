@@ -37,6 +37,17 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .HasColumnName("mcp_key_hash")
             .HasColumnType("text");
 
+        builder.Property(user => user.FamilyId).HasColumnName("family_id");
+
+        // Restrict: a family with members cannot be deleted, whatever got past the use case.
+        builder.HasOne<Family>()
+            .WithMany()
+            .HasForeignKey(user => user.FamilyId)
+            .HasConstraintName("FK_users_families_family_id")
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(user => user.FamilyId).HasDatabaseName("ix_users_family_id");
+
         builder.HasIndex(user => user.Email)
             .HasDatabaseName("ix_users_email")
             .IsUnique();

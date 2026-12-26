@@ -97,6 +97,9 @@ function saved(overrides: Partial<PurchaseView> = {}): PurchaseView {
     totalSaving: 0,
     savingPercentage: null,
     extractionState: 'Extracted',
+    recordedBy: 'owner@example.com',
+    isMine: true,
+    alsoRecordedBy: null,
     ...overrides,
   }
 }
@@ -313,5 +316,52 @@ describe('Deleting a purchase', () => {
       'The ledger could not be reached.',
     )
     expect(screen.getByRole('heading', { name: 'Aroma' })).toBeInTheDocument()
+  })
+})
+
+describe('A family member’s purchase is shown read-only', () => {
+  const theirs = { recordedBy: 'ana@example.com', isMine: false }
+
+  it('Opening a family member’s purchase', async () => {
+    show(saved({ ...theirs, extractionState: 'NeedsReview' }))
+
+    expect(await screen.findByText('Recorded by ana')).toBeInTheDocument()
+    expect(screen.getAllByTestId('purchase-line')).toHaveLength(2)
+    expect(screen.queryByRole('link', { name: /edit/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /looks right/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('needs-review')).not.toBeInTheDocument()
+  })
+
+  it('names nobody on one’s own purchase', async () => {
+    show(saved())
+
+    expect(await screen.findByRole('link', { name: /edit/i })).toBeInTheDocument()
+    expect(screen.queryByText(/recorded by/i)).not.toBeInTheDocument()
+  })
+
+  it('A refused change is reported in place', async () => {
+    show(saved({ extractionState: 'NeedsReview' }))
+    vi.mocked(markPurchaseReviewed).mockRejectedValue(
+      new LedgerError('Purchase 42 was recorded by ana@example.com, and only they may change it.', {
+        code: 'purchase.not_owner',
+        status: 403,
+      }),
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: /looks right/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('only they may change it')
+    expect(screen.getByRole('heading', { name: 'Aroma' })).toBeInTheDocument()
+  })
+})
+
+describe('A purchase recorded twice is marked', () => {
+  it('A receipt both members had recorded', async () => {
+    show(saved({ alsoRecordedBy: 'ana@example.com' }))
+
+    expect(await screen.findByTestId('recorded-twice')).toHaveTextContent(
+      /ana recorded this receipt too/i,
+    )
   })
 })

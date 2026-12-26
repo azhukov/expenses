@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -87,6 +87,9 @@ function saved(overrides: Partial<PurchaseView> = {}): PurchaseView {
     totalSaving: 0,
     savingPercentage: null,
     extractionState: 'NeedsReview',
+    recordedBy: 'owner@example.com',
+    isMine: true,
+    alsoRecordedBy: null,
     ...overrides,
   }
 }
@@ -102,7 +105,11 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-function edit() {
+function edit(purchase?: PurchaseView) {
+  if (purchase) {
+    vi.mocked(getPurchase).mockResolvedValue(purchase)
+  }
+
   const router = createMemoryRouter(
     [
       { path: '/purchases/:id', element: <PurchaseScreen /> },
@@ -256,5 +263,64 @@ describe('A rejected edit', () => {
       'The purchase amount is 2.50 while its expenses sum to 3.00.',
     )
     expect(amount).toHaveValue(3)
+  })
+})
+
+describe('An edit that may repeat a family member’s purchase', () => {
+  async function asked() {
+    edit()
+    vi.mocked(updatePurchase).mockRejectedValueOnce(
+      new LedgerError('This may be a purchase already recorded.', {
+        code: 'purchase.possible_duplicate',
+        status: 409,
+        fields: {
+          purchaseId: 7,
+          occurredAt: '2026-08-19T14:03:00',
+          amount: 2.5,
+          recordedBy: 'ana@example.com',
+          isMine: false,
+        },
+      }),
+    )
+
+    const description = within(await screen.findByTestId('line')).getByLabelText('Description')
+    await userEvent.clear(description)
+    await userEvent.type(description, 'EGGS')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    return await screen.findByRole('group', { name: /same purchase/i })
+  }
+
+  it('The same purchase while editing', async () => {
+    const question = await asked()
+
+    await userEvent.click(within(question).getByRole('button', { name: /the same/i }))
+
+    expect(updatePurchase).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('group', { name: /same purchase/i })).not.toBeInTheDocument()
+    expect(within(screen.getByTestId('line')).getByLabelText('Description')).toHaveValue('EGGS')
+  })
+
+  it('sends the values as they now stand when it is a different purchase', async () => {
+    const question = await asked()
+    vi.mocked(updatePurchase).mockResolvedValue(saved())
+    await userEvent.type(screen.getByLabelText('Merchant'), '!')
+
+    await userEvent.click(within(question).getByRole('button', { name: /different/i }))
+
+    await waitFor(() => expect(updatePurchase).toHaveBeenCalledTimes(2))
+    const [, revision] = vi.mocked(updatePurchase).mock.calls[1]
+    expect(revision.notDuplicateOf).toEqual([7])
+    expect(revision.expenses[0].description).toBe('EGGS')
+    expect(revision.merchant?.text).toBe('AROMA MARKET 034!')
+  })
+})
+
+describe('A family member’s purchase cannot be edited by its address', () => {
+  it('shows the purchase instead of the form', async () => {
+    edit(saved({ recordedBy: 'ana@example.com', isMine: false }))
+
+    expect(await screen.findByText('Recorded by ana')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
   })
 })

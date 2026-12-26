@@ -28,7 +28,7 @@ public sealed class RecordPurchaseTests
     public RecordPurchaseTests() => _ledger.Given(Unit.Create(Piece, "Piece", "pcs", Unit.UnitKind.Count));
 
     private PurchaseService Subject
-        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger, _ledger.Reaches);
 
     /// <summary>purchase-recording, "A purchase belongs to the user who recorded it" (add-users D3, D4).</summary>
     [Fact]

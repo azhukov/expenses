@@ -2,7 +2,7 @@ namespace Expenses.Domain.Entities;
 
 /// <summary>
 /// Someone the ledger admits (add-users). Deliberately thin: an email address, whether they manage
-/// other users, and the hash of the key an assistant uses to act as them. Nothing else about a person
+/// other users, the hash of the key an assistant uses to act as them, and the family they are in. Nothing else about a person
 /// is stored. Purchases name their owner by <see cref="Id"/>; a user holds no collection of them,
 /// because nothing reads a ledger through its owner.
 /// </summary>
@@ -30,6 +30,12 @@ public sealed class User
     /// </summary>
     public string? McpKeyHash { get; private set; }
 
+    /// <summary>
+    /// The one family whose purchases this user shares, or null. Theirs belong to it only through this,
+    /// so leaving takes them along (add-families D1).
+    /// </summary>
+    public int? FamilyId { get; private set; }
+
     /// <summary>Derived, never stored.</summary>
     public bool HasMcpKey => McpKeyHash is not null;
 
@@ -53,6 +59,11 @@ public sealed class User
     /// it before calling this (add-users D11).
     /// </summary>
     public void RevokeAdministrator() => IsAdmin = false;
+
+    /// <summary>Replaces any family the user was in: nobody is in two (add-families D1).</summary>
+    public void JoinFamily(int familyId) => FamilyId = familyId;
+
+    public void LeaveFamily() => FamilyId = null;
 
     /// <summary>Replaces any previous key, which stops working at once (add-users D9).</summary>
     /// <exception cref="ArgumentException">The hash is blank.</exception>

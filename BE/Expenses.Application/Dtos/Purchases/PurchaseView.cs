@@ -17,6 +17,19 @@ public sealed record PurchaseView(
     decimal TotalSaving,
     decimal? SavingPercentage)
 {
+    /// <summary>The address of the user who recorded it (add-families D3).</summary>
+    public required string RecordedBy { get; init; }
+
+    /// <summary>Whether that is the caller, who alone may change it (add-families D4).</summary>
+    public required bool IsMine { get; init; }
+
+    /// <summary>
+    /// The address of another member of the family whose purchase carries the same invoice, both codes
+    /// being exact, or null. Such a pair predates the family or the code; neither is removed, and both
+    /// count until its owner deletes one (add-families D9).
+    /// </summary>
+    public string? AlsoRecordedBy { get; init; }
+
     /// <summary>
     /// The fiscal invoice the purchase was recorded against, reported apart from its image: a purchase
     /// read from its fiscal code alone has this and no image (D41).
@@ -29,7 +42,7 @@ public sealed record PurchaseView(
     /// </summary>
     public Purchase.ExtractionState? ExtractionState { get; init; }
 
-    public static PurchaseView Of(Purchase purchase) => new(
+    public static PurchaseView Of(Purchase purchase, LedgerReach reach) => new(
         purchase.Id,
         purchase.OccurredAt,
         purchase.Amount,
@@ -40,6 +53,8 @@ public sealed record PurchaseView(
         purchase.TotalSaving,
         purchase.SavingPercentage)
     {
+        RecordedBy = reach.RecordedBy(purchase),
+        IsMine = reach.IsMine(purchase),
         ExtractionState = purchase.Extraction,
         Fiscal = purchase.Fiscal is { } fiscal ? FiscalInvoiceView.Of(fiscal) : null,
     };

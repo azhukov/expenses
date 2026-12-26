@@ -29,7 +29,8 @@ public sealed class SearchTools(ExpenseSearchService search)
 
         To see the individual lines behind groups you chose, call this again with `texts` set to their
         descriptions (and the same range) instead of `query`: it then returns lines, each with its
-        purchase, date, merchant, amount, quantity, unit and category.
+        purchase, date, merchant, amount, quantity, unit, category and who recorded it. Set scope to
+        Family when the user asks what the family or household spent.
         """)]
     public async Task<SearchExpensesToolResult> SearchExpenses(
         [Description("What to look for, in any language: a product, a brand, a kind of thing. Omit when passing texts.")] string? query = null,
@@ -37,10 +38,12 @@ public sealed class SearchTools(ExpenseSearchService search)
         [Description("Latest occurrence date to include, inclusive.")] DateOnly? to = null,
         [Description("How many groups to return, 1 to 100. Default 20.")] int? limit = null,
         [Description("Descriptions of groups already found, to return their lines instead of groups.")] string[]? texts = null,
+        [Description("Whose expenses: Mine, the user's own (the default), or Family, every member of their family.")]
+        LedgerScope scope = LedgerScope.Mine,
         CancellationToken cancellationToken = default)
         => texts is null
-            ? new SearchExpensesToolResult(await search.SearchGroups(query ?? string.Empty, from, to, limit, cancellationToken), null)
-            : new SearchExpensesToolResult(null, await search.Lines(texts, from, to, cancellationToken));
+            ? new SearchExpensesToolResult(await search.SearchGroups(query ?? string.Empty, from, to, limit, scope, cancellationToken), null)
+            : new SearchExpensesToolResult(null, await search.Lines(texts, from, to, scope, cancellationToken));
 
     [McpServerTool(Name = "search_categories")]
     [Description("""

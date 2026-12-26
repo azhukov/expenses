@@ -2,6 +2,7 @@ import { failureOf, ledgerFetch, send } from './client'
 import type {
   CaptureResult,
   ExtractionState,
+  FamilyView,
   FiscalSource,
   MerchantView,
   PurchaseView,
@@ -116,6 +117,8 @@ export interface RecordPurchaseRequest {
   merchant?: MerchantRequest | null
   occurredAt?: string | null
   capture?: CapturedReceiptRequest | null
+  /** Purchases the user has said this one does not repeat, so that it is not asked again. */
+  notDuplicateOf?: number[]
 }
 
 /** A recorded purchase, with `alreadyRecorded` telling the two success outcomes apart (D3). */
@@ -139,6 +142,8 @@ export interface UpdatePurchaseRequest {
   amount: number
   expenses: ExpenseRequest[]
   merchant?: MerchantRequest | null
+  /** Purchases the user has said this one does not repeat, so that it is not asked again. */
+  notDuplicateOf?: number[]
 }
 
 /** Revises a purchase, answering with it as the ledger now holds it. */
@@ -244,4 +249,34 @@ export async function deleteUser(id: number): Promise<void> {
   if (!response.ok) {
     throw await failureOf(response)
   }
+}
+
+/** Creates a family with no members. A name in use is refused with `family.exists`. */
+export function createFamily(name: string): Promise<FamilyView> {
+  return send<FamilyView>('/families', { name })
+}
+
+/** Renames a family, answering with it as the ledger now holds it. */
+export function renameFamily(id: number, name: string): Promise<FamilyView> {
+  return send<FamilyView>(`/families/${id}`, { name }, { method: 'PUT' })
+}
+
+/**
+ * Deletes a family. Not through {@link send}: a delete answers with no body. One that still has
+ * members is refused with `family.has_members`.
+ */
+export async function deleteFamily(id: number): Promise<void> {
+  const response = await ledgerFetch(`/families/${id}`, {
+    method: 'DELETE',
+    headers: { accept: 'application/json' },
+  })
+
+  if (!response.ok) {
+    throw await failureOf(response)
+  }
+}
+
+/** Puts a user in a family, or in none, answering with the user as the ledger now holds them. */
+export function setFamily(userId: number, familyId: number | null): Promise<UserView> {
+  return send<UserView>(`/users/${userId}/family`, { familyId }, { method: 'PUT' })
 }

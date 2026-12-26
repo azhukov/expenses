@@ -138,7 +138,7 @@ public sealed class PurchaseExportStorageTests(PostgresFixture postgres)
         {
             using var scope = Services.CreateScope();
 
-            return await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().ListForExport(TestUsers.First, from, to);
+            return await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>().ListForExport(Reaching.Only(TestUsers.First), from, to);
         }
 
         public ValueTask DisposeAsync() => Services.DisposeAsync();

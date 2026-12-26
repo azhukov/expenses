@@ -28,6 +28,13 @@ export function merchantLabel(purchase: PurchaseView, merchants: MerchantView[])
   return present(matched?.name) ?? present(purchase.merchantRaw) ?? UNKNOWN_MERCHANT
 }
 
+/** The part of an address before its `@`: enough to tell whose account it is (polish-sign-out). */
+export function accountName(email: string): string {
+  const at = email.indexOf('@')
+
+  return at > 0 ? email.slice(0, at) : email
+}
+
 /** The same discipline for a category: the dictionary, then what the receipt printed, then neither. */
 export function categoryName(
   categoryId: number | null,

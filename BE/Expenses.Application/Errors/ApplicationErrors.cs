@@ -53,6 +53,24 @@ public static class ApplicationErrors
     public const string PurchaseOccurrenceConflict = "purchase.occurrence_conflict";
     public const string PurchaseReviewNotAwaiting = "purchase.review.not_awaiting";
 
+    /// <summary>
+    /// The receipt is in the family's ledger already, by an invoice code that is exact on both sides.
+    /// There is no override (add-families D6).
+    /// </summary>
+    public const string PurchaseInvoiceAlreadyRecorded = "purchase.invoice_already_recorded";
+
+    /// <summary>
+    /// The purchase may be one the family has recorded already. Naming the match as a different one
+    /// records it (add-families D7).
+    /// </summary>
+    public const string PurchasePossibleDuplicate = "purchase.possible_duplicate";
+
+    /// <summary>
+    /// Changing a purchase the caller may read but did not record: a family member's (add-families D4).
+    /// Anyone else's is <see cref="PurchaseNotFound"/>.
+    /// </summary>
+    public const string PurchaseNotOwner = "purchase.not_owner";
+
     public const string CategoryNotFound = "category.not_found";
     public const string CategoryDuplicateCode = "category.duplicate_code";
     public const string CategoryCodeImmutable = "category.code_immutable";
@@ -100,6 +118,12 @@ public static class ApplicationErrors
     public const string UserExists = "user.exists";
     public const string UserOwnsPurchases = "user.owns_purchases";
     public const string UserLastAdministrator = "user.last_administrator";
+
+    // Families (add-families D10).
+    public const string FamilyNotFound = "family.not_found";
+    public const string FamilyNameRequired = "family.name_required";
+    public const string FamilyExists = "family.exists";
+    public const string FamilyHasMembers = "family.has_members";
 
     /// <summary>
     /// A signed-in user asking for something only an administrator may do. Distinct from the refusal

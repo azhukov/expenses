@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LedgerError, NOT_ADMINISTRATOR } from '../api/client'
 import { invitationLink, invitationText } from '../api/invitation'
-import type { UserView } from '../api/types'
+import type { FamilyView, UserView } from '../api/types'
 
 import { routes } from './routes'
 
@@ -18,16 +18,29 @@ vi.mock('../api/reads', async importOriginal => ({
   ...(await importOriginal<typeof import('../api/reads')>()),
   readMyAccount: vi.fn(),
   listUsers: vi.fn(),
+  listFamilies: vi.fn(),
 }))
 vi.mock('../api/writes', async importOriginal => ({
   ...(await importOriginal<typeof import('../api/writes')>()),
   addUser: vi.fn(),
   setAdministrator: vi.fn(),
   deleteUser: vi.fn(),
+  createFamily: vi.fn(),
+  renameFamily: vi.fn(),
+  deleteFamily: vi.fn(),
+  setFamily: vi.fn(),
 }))
 
-const { readMyAccount, listUsers } = await import('../api/reads')
-const { addUser, setAdministrator, deleteUser } = await import('../api/writes')
+const { readMyAccount, listUsers, listFamilies } = await import('../api/reads')
+const {
+  addUser,
+  setAdministrator,
+  deleteUser,
+  createFamily,
+  renameFamily,
+  deleteFamily,
+  setFamily,
+} = await import('../api/writes')
 
 const account = vi.mocked(readMyAccount)
 const list = vi.mocked(listUsers)
@@ -36,7 +49,7 @@ const setAdmin = vi.mocked(setAdministrator)
 const remove = vi.mocked(deleteUser)
 
 function user(id: number, email: string, isAdmin = false): UserView {
-  return { id, email, isAdmin, hasMcpKey: false }
+  return { id, email, isAdmin, hasMcpKey: false, family: null }
 }
 
 const owner = user(1, 'owner@example.com', true)
@@ -45,7 +58,7 @@ const friend = user(2, 'friend@example.com')
 const unreachable = new LedgerError('The ledger could not be reached.')
 
 function signedInAs({ email, isAdmin }: UserView) {
-  account.mockResolvedValue({ email, isAdmin, hasMcpKey: false })
+  account.mockResolvedValue({ email, isAdmin, hasMcpKey: false, family: null })
 }
 
 function renderUsers() {
@@ -69,6 +82,7 @@ function rowOf(email: string) {
 beforeEach(() => {
   signedInAs(owner)
   list.mockResolvedValue([owner, friend])
+  vi.mocked(listFamilies).mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -416,5 +430,183 @@ describe('Losing administrator does not end sign-in', () => {
 
     await expectNoLongerManaging()
     expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument()
+  })
+})
+
+/** browser-client, "Administrators manage families on the users screen" (add-families). */
+describe('Administrators manage families on the users screen', () => {
+  const home: FamilyView = { id: 1, name: 'Home', memberCount: 2 }
+  const parents: FamilyView = { id: 2, name: 'Parents', memberCount: 0 }
+
+  const nameInUse = new LedgerError('There is already a family called Home.', {
+    code: 'family.exists',
+    status: 409,
+  })
+
+  function givenFamilies(...families: FamilyView[]) {
+    vi.mocked(listFamilies).mockResolvedValue(families)
+  }
+
+  function familyOf(row: HTMLElement) {
+    return within(row).getByRole('combobox', { name: /family/i })
+  }
+
+  it('Creating a family', async () => {
+    vi.mocked(createFamily).mockResolvedValue({ ...home, memberCount: 0 })
+    renderUsers()
+
+    await userEvent.type(await screen.findByLabelText(/new family/i), 'Home')
+    givenFamilies({ ...home, memberCount: 0 })
+    await userEvent.click(screen.getByRole('button', { name: /create family/i }))
+
+    expect(createFamily).toHaveBeenCalledWith('Home')
+    expect(await screen.findByRole('listitem', { name: 'Home' })).toBeInTheDocument()
+    for (const email of ['owner@example.com', 'friend@example.com']) {
+      expect(
+        within(familyOf(await rowOf(email))).getByRole('option', { name: 'Home' }),
+      ).toBeInTheDocument()
+    }
+    expect(screen.getByLabelText(/new family/i)).toHaveValue('')
+  })
+
+  it('Renaming a family', async () => {
+    const misspelt = { ...home, name: 'Hmoe' }
+    givenFamilies(misspelt)
+    list.mockResolvedValue([owner, { ...friend, family: { id: 1, name: 'Hmoe' } }])
+    vi.mocked(renameFamily).mockResolvedValue(home)
+    renderUsers()
+
+    const listed = await screen.findByRole('listitem', { name: 'Hmoe' })
+    await userEvent.click(within(listed).getByRole('button', { name: /rename/i }))
+    const field = within(listed).getByRole('textbox')
+    expect(field).toHaveValue('Hmoe')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Home')
+    givenFamilies(home)
+    list.mockResolvedValue([owner, { ...friend, family: { id: 1, name: 'Home' } }])
+    await userEvent.click(within(listed).getByRole('button', { name: /save/i }))
+
+    expect(renameFamily).toHaveBeenCalledWith(1, 'Home')
+    expect(await screen.findByRole('listitem', { name: 'Home' })).toBeInTheDocument()
+    expect(familyOf(await rowOf('friend@example.com'))).toHaveDisplayValue('Home')
+  })
+
+  it('Only an empty family can be deleted', async () => {
+    givenFamilies(home, parents)
+    vi.mocked(deleteFamily).mockResolvedValue()
+    renderUsers()
+
+    const full = await screen.findByRole('listitem', { name: 'Home' })
+    const empty = await screen.findByRole('listitem', { name: 'Parents' })
+    expect(full).toHaveTextContent('2 members')
+    expect(within(full).queryByRole('button', { name: /delete/i })).not.toBeInTheDocument()
+
+    givenFamilies(home)
+    await userEvent.click(within(empty).getByRole('button', { name: /delete/i }))
+
+    expect(deleteFamily).toHaveBeenCalledWith(2)
+    await waitFor(() =>
+      expect(screen.queryByRole('listitem', { name: 'Parents' })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('A rejected name, creating', async () => {
+    vi.mocked(createFamily).mockRejectedValue(nameInUse)
+    renderUsers()
+
+    const field = await screen.findByLabelText(/new family/i)
+    await userEvent.type(field, 'home')
+    await userEvent.click(screen.getByRole('button', { name: /create family/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('already a family called Home')
+    expect(field).toHaveAccessibleDescription('There is already a family called Home.')
+    expect(field).toHaveValue('home')
+  })
+
+  it('A rejected name, renaming', async () => {
+    givenFamilies(home, parents)
+    vi.mocked(renameFamily).mockRejectedValue(nameInUse)
+    renderUsers()
+
+    const listed = await screen.findByRole('listitem', { name: 'Parents' })
+    await userEvent.click(within(listed).getByRole('button', { name: /rename/i }))
+    const field = within(listed).getByRole('textbox')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Home')
+    await userEvent.click(within(listed).getByRole('button', { name: /save/i }))
+
+    expect(await within(listed).findByRole('alert')).toHaveTextContent('already a family')
+    expect(field).toHaveValue('Home')
+  })
+
+  async function choose(email: string, family: string) {
+    givenFamilies(home)
+    renderUsers()
+    const row = await rowOf(email)
+    await within(row).findByRole('option', { name: 'Home' })
+    await userEvent.selectOptions(familyOf(row), family)
+
+    return row
+  }
+
+  it('Confirming', async () => {
+    vi.mocked(setFamily).mockResolvedValue({ ...friend, family: { id: 1, name: 'Home' } })
+    const row = await choose('friend@example.com', 'Home')
+
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveTextContent('friend@example.com')
+    expect(dialog).toHaveTextContent('Home')
+    expect(dialog).toHaveTextContent(/all of each other’s purchases, past ones included/i)
+    expect(setFamily).not.toHaveBeenCalled()
+
+    list.mockResolvedValue([owner, { ...friend, family: { id: 1, name: 'Home' } }])
+    await userEvent.click(within(dialog).getByRole('button', { name: /put in family/i }))
+
+    expect(setFamily).toHaveBeenCalledWith(2, 1)
+    await waitFor(() => expect(familyOf(row)).toHaveDisplayValue('Home'))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('Cancelling', async () => {
+    const row = await choose('friend@example.com', 'Home')
+
+    await userEvent.click(screen.getByRole('button', { name: /cancel/i }))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(setFamily).not.toHaveBeenCalled()
+    expect(familyOf(row)).toHaveDisplayValue('No family')
+  })
+
+  it('One’s own row can be put in a family too', async () => {
+    vi.mocked(setFamily).mockResolvedValue({ ...owner, family: { id: 1, name: 'Home' } })
+    await choose('owner@example.com', 'Home')
+
+    await userEvent.click(screen.getByRole('button', { name: /put in family/i }))
+
+    expect(setFamily).toHaveBeenCalledWith(1, 1)
+  })
+
+  it('clears a family without asking, and reports a change that fails beside it', async () => {
+    list.mockResolvedValue([owner, { ...friend, family: { id: 1, name: 'Home' } }])
+    vi.mocked(setFamily).mockRejectedValue(unreachable)
+    const row = await choose('friend@example.com', 'No family')
+
+    expect(setFamily).toHaveBeenCalledWith(2, null)
+    expect(await within(row).findByRole('alert')).toHaveTextContent(/could not be reached/i)
+    expect(familyOf(row)).toHaveDisplayValue('Home')
+  })
+
+  it('families that cannot be read leave the users as they are', async () => {
+    list.mockResolvedValue([owner, { ...friend, family: { id: 1, name: 'Home' } }])
+    vi.mocked(listFamilies).mockRejectedValueOnce(unreachable)
+    renderUsers()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be reached/i)
+    expect(familyOf(await rowOf('friend@example.com'))).toHaveDisplayValue('Home')
+
+    givenFamilies(home)
+    await userEvent.click(screen.getByRole('button', { name: /try again/i }))
+
+    expect(await screen.findByRole('listitem', { name: 'Home' })).toBeInTheDocument()
   })
 })

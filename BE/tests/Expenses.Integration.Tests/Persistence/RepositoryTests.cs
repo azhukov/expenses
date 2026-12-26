@@ -106,7 +106,7 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
 
         using var scope = _services.CreateScope();
         var listed = await scope.ServiceProvider.GetRequiredService<IPurchaseRepository>()
-            .List(TestUsers.First, new PurchaseListQuery(
+            .List(Reaching.Only(TestUsers.First), new PurchaseListQuery(
                 DateOnly.FromDateTime(first),
                 DateOnly.FromDateTime(first.AddDays(2)),
                 Skip: 0,
@@ -128,7 +128,7 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
         var purchases = scope.ServiceProvider.GetRequiredService<IPurchaseRepository>();
         var listedDay = DateOnly.FromDateTime(day);
 
-        var page = await purchases.List(TestUsers.First, new PurchaseListQuery(listedDay, listedDay, Skip: 1, Take: 1));
+        var page = await purchases.List(Reaching.Only(TestUsers.First), new PurchaseListQuery(listedDay, listedDay, Skip: 1, Take: 1));
 
         Assert.Equal([2.02m], page.Select(purchase => purchase.Amount));
     }
@@ -212,7 +212,7 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
 
     /// <summary>receipt-ingestion, "A capture reports an invoice already recorded" (D39).</summary>
     [Fact]
-    public async Task The_most_recent_purchase_carrying_an_invoice_code_is_found_in_either_column()
+    public async Task Purchases_carrying_an_invoice_code_are_found_in_either_column_most_recent_first()
     {
         const string Ikof = "REPOSITORYTESTIKOF0000000000000001";
 
@@ -223,10 +223,11 @@ public sealed class RepositoryTests(PostgresFixture postgres) : IAsyncLifetime
         using var scope = _services.CreateScope();
         var purchases = scope.ServiceProvider.GetRequiredService<IPurchaseRepository>();
 
-        var found = await purchases.FindLatestByInvoiceCode(TestUsers.First, Ikof);
+        var found = await purchases.ListInvoiceCarriers(Reaching.Only(TestUsers.First), [Ikof]);
 
-        Assert.Equal(At(101), found?.OccurredAt);
-        Assert.Null(await purchases.FindLatestByInvoiceCode(TestUsers.First, "NOBODYHASTHISCODE"));
+        Assert.Equal([At(101), At(100)], found.Select(carrier => carrier.OccurredAt));
+        Assert.Equal(Ikof, found[0].Fiscal.FiscalIkofExtracted);
+        Assert.Empty(await purchases.ListInvoiceCarriers(Reaching.Only(TestUsers.First), ["NOBODYHASTHISCODE"]));
     }
 
     private static Purchase WithInvoice(DateTime occurredAt, string? supplied = null, string? extracted = null)

@@ -1,7 +1,7 @@
 # Database schema
 
 PostgreSQL. Generated from `Expenses.Infrastructure/Persistence/Configurations` and
-`Migrations/` — currently through `20261128120000_AddSearchKey`. Update this file when a
+`Migrations/` — currently through `AddFamilies`. Update this file when a
 migration changes the shape. `text_embeddings` is the one table not in the EF model (see
 [Semantic search](#semantic-search)).
 
@@ -12,11 +12,12 @@ needs no quoting in hand-written SQL: `select occurred_at from purchases`. Index
 names were already lower snake_case behind their `ix_` / `ck_` / `FK_` prefixes and are unaffected —
 nothing writes them by hand except a migration.
 
-Seven tables in three zones:
+Nine tables in four zones:
 
 - **Ledger** — `purchases`, `expenses`. What a person confirmed. A purchase carries its receipt
   reference and extraction state inline, in its own columns.
 - **Reference data** — `categories`, `units`, `unit_aliases`, `merchants`. Seeded, user-extensible, retired via `is_active` rather than deleted — except `unit_aliases`, whose rows are simply removed: an alias only affects later matching, never an expense already recorded.
+- **People** — `users`, `families`. Who the ledger admits, and who shares with whom. A purchase names its owner; it belongs to a family only because its owner does.
 - **Search** — `text_embeddings`. Derived, never confirmed by anyone. Every row can be rebuilt from
   the other two zones by the embedding sweep, so losing it costs a backfill, not data.
 
@@ -29,7 +30,7 @@ There is no ingestion zone. Two things that used to be stored are not:
 - **What an engine proposed.** Extraction results and their candidate lines are transient and live
   only in process memory, keyed by purchase (D12).
 
-All primary keys are `bigint` identity columns. All money is `numeric(19,2)`; all quantities are `numeric(12,3)`.
+All primary keys are `bigint` identity columns, except `users` and `families`, which are `integer`. All money is `numeric(19,2)`; all quantities are `numeric(12,3)`.
 
 ## Entity relationships
 
@@ -41,12 +42,28 @@ erDiagram
     units |o--o{ expenses : "unit_id (restrict)"
     units ||--o{ unit_aliases : "unit_id (restrict)"
     categories |o--o{ categories : "parent_id (restrict)"
+    users ||--o{ purchases : "user_id (restrict)"
+    families |o--o{ users : "family_id (restrict)"
     merchants |o--o{ merchants : "parent_id (restrict)"
+
+    users {
+        integer id PK "identity"
+        text email "unique; lower case (check)"
+        boolean is_admin
+        text mcp_key_hash "null; unique where set; SHA-256 hex, never the key"
+        integer family_id FK "null; restrict; indexed"
+    }
+
+    families {
+        integer id PK "identity"
+        text name "unique on lower(name)"
+    }
 
     purchases {
         bigint id PK "identity"
-        timestamp occurred_at "without time zone; unique with amount"
-        numeric amount "19,2; unique with occurred_at"
+        integer user_id FK "restrict; the owner"
+        timestamp occurred_at "without time zone; unique with user_id and amount"
+        numeric amount "19,2; unique with user_id and occurred_at"
         bigint merchant_id FK "null; restrict"
         text merchant_raw "null; <= 512 chars; gin trigram"
         text receipt_storage_key "null; <= 256 chars; path relative to the receipt store; indexed"
@@ -132,7 +149,8 @@ reference to it.
 
 | Index | Guarantees |
 | --- | --- |
-| `ix_purchases_occurred_at_amount` | The same amount cannot be recorded twice at the same instant — the duplicate-submission guard. |
+| `ix_families_name_lower` | Two families cannot share a name, whatever its letter case. |
+| `ix_purchases_user_id_occurred_at_amount` | One user cannot record the same amount twice at the same instant — the duplicate-submission guard. |
 | `ix_categories_code`, `ix_units_code` | Reference codes are the stable vocabulary, so renaming a name never breaks a reference. |
 | `ix_merchants_tax_id` | Unique where `tax_id IS NOT NULL`; merchants without one are unconstrained. |
 | `ix_unit_aliases_alias` | One printed spelling maps to one unit. Aliases are stored normalised (lower case, trimmed, end periods and slashes removed), so a plain index is the whole rule. |

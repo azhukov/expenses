@@ -22,6 +22,7 @@ public sealed class ReceiptService(
     ExtractionCascade cascade,
     IUnitOfWork unitOfWork,
     ICurrentUser currentUser,
+    LedgerReaches reaches,
     ExtractionOptions? options = null)
 {
     /// <summary>
@@ -35,6 +36,10 @@ public sealed class ReceiptService(
         ExtractedValues.CategoryGuess,
         ExtractedValues.UnitGuess,
     ];
+
+    private readonly PurchaseViews _views = new(purchases, reaches);
+
+    private readonly DuplicateGuard _duplicates = new(purchases, reaches);
 
     private readonly ExtractionOptions _options = options ?? new ExtractionOptions();
 
@@ -152,7 +157,7 @@ public sealed class ReceiptService(
             // Handed back so the caller can resubmit it at confirmation, which is the only point at
             // which a receipt exists to retain it (D32). Nothing is held server-side meanwhile.
             fiscalPayload ?? outcome.Payload,
-            await AlreadyRecorded(outcome.Extracted.Ikof ?? supplied.Ikof, cancellationToken),
+            await AlreadyRecorded(fiscalPayload ?? outcome.Payload, outcome, supplied, cancellationToken),
 
             // Why the fiscal code did or did not produce the invoice. A report only, never a verdict (D45).
             outcome.Diagnosis);
@@ -192,7 +197,7 @@ public sealed class ReceiptService(
             outcome.Extracted,
             outcome.FiscalSource,
             payload,
-            await AlreadyRecorded(outcome.Extracted.Ikof ?? supplied.Ikof, cancellationToken),
+            await AlreadyRecorded(payload, outcome, supplied, cancellationToken),
 
             // Why the fiscal code did or did not produce the invoice. A report only, never a verdict (D45).
             outcome.Diagnosis);
@@ -205,7 +210,7 @@ public sealed class ReceiptService(
     /// </summary>
     public async Task<PurchaseView> Delete(long purchaseId, CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(currentUser.Id, purchaseId, cancellationToken);
+        var purchase = await purchases.Require(reaches, purchaseId, cancellationToken);
         var receipt = purchase.RequireReceipt();
 
         purchase.DetachReceipt();
@@ -219,14 +224,14 @@ public sealed class ReceiptService(
             await images.Delete(receipt.StorageKey, cancellationToken);
         }
 
-        return PurchaseView.Of(purchase);
+        return await _views.Of(purchase, cancellationToken);
     }
 
     public async Task<ExtractionView> GetExtractionCandidates(
         long purchaseId,
         CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(currentUser.Id, purchaseId, cancellationToken);
+        var purchase = await purchases.Require(reaches, purchaseId, cancellationToken);
         var state = purchase.RequireExtraction();
 
         // Candidates are transient: none held is absence rather than an extraction that produced
@@ -253,7 +258,7 @@ public sealed class ReceiptService(
         IReadOnlyList<ExpenseCommand>? edited = null,
         CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(currentUser.Id, purchaseId, cancellationToken);
+        var purchase = await purchases.Require(reaches, purchaseId, cancellationToken);
         var state = purchase.RequireExtraction();
 
         var result = await candidates.FindLatest(purchase.Id, cancellationToken);
@@ -310,12 +315,12 @@ public sealed class ReceiptService(
         await candidates.Discard(purchase.Id, cancellationToken);
         await unitOfWork.SaveChanges(cancellationToken);
 
-        return PurchaseView.Of(purchase);
+        return await _views.Of(purchase, cancellationToken);
     }
 
     public async Task DiscardCandidates(long purchaseId, CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(currentUser.Id, purchaseId, cancellationToken);
+        var purchase = await purchases.Require(reaches, purchaseId, cancellationToken);
         purchase.RequireExtraction();
 
         // The receipt and the purchase remain: only the suggestion is withdrawn.
@@ -329,7 +334,7 @@ public sealed class ReceiptService(
     /// </summary>
     public async Task<ReceiptView> RerunExtraction(long purchaseId, CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(currentUser.Id, purchaseId, cancellationToken);
+        var purchase = await purchases.Require(reaches, purchaseId, cancellationToken);
         purchase.RequireExtraction();
 
         var content = purchase.Receipt is { } receipt
@@ -389,14 +394,19 @@ public sealed class ReceiptService(
     }
 
     /// <summary>
-    /// The purchase already recorded against the invoice a capture established, whichever way it was
-    /// established — supplied, decoded or answered by the service (D39).
+    /// The family's purchase already recorded against the invoice a capture established, whichever way it
+    /// was established — supplied, decoded or answered by the service (D39). Whether it prevents
+    /// confirming is judged on what confirming would record, so the report and the save agree.
     /// </summary>
-    private async Task<AlreadyRecordedInvoice?> AlreadyRecorded(string? ikof, CancellationToken cancellationToken)
-        => string.IsNullOrWhiteSpace(ikof)
-            || await purchases.FindLatestByInvoiceCode(currentUser.Id, ikof.Trim(), cancellationToken) is not { } earlier
-            ? null
-            : new AlreadyRecordedInvoice(earlier.Id, earlier.OccurredAt);
+    private Task<AlreadyRecordedInvoice?> AlreadyRecorded(
+        string? payload,
+        CascadeOutcome outcome,
+        FiscalIdentifiers supplied,
+        CancellationToken cancellationToken)
+        => _duplicates.Find(
+            InvoiceCodes.CarriedBy(payload, outcome.Extracted.Jikr, outcome.FiscalSource),
+            outcome.Extracted.Ikof ?? supplied.Ikof,
+            cancellationToken);
 
     /// <summary>The stored bytes of a purchase's receipt image, or the reason there are none.</summary>
     private async Task<ReceiptImageContent> Content(

@@ -17,8 +17,13 @@ public sealed class PurchaseService(
     IReceiptImageStore images,
     IUnitOfWork unitOfWork,
     IExtractionCandidateStore candidates,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    LedgerReaches reaches)
 {
+    private readonly PurchaseViews _views = new(purchases, reaches);
+
+    private readonly DuplicateGuard _duplicates = new(purchases, reaches);
+
     /// <summary>The page size a caller gets when it asks for none.</summary>
     public const int DefaultPageSize = 50;
 
@@ -30,6 +35,10 @@ public sealed class PurchaseService(
     /// from the moment it exists, never in a separate step afterward. <paramref name="occurredAt"/>
     /// may be omitted only when confirming a capture whose fiscal QR decoded an invoice creation
     /// timestamp: a manually recorded purchase always states its own date (D5).
+    ///
+    /// A receipt the family has recorded already is <see cref="ApplicationErrors.PurchaseInvoiceAlreadyRecorded"/>,
+    /// with no override. One that only looks the same is <see cref="ApplicationErrors.PurchasePossibleDuplicate"/>
+    /// until its identifier is given in <paramref name="notDuplicateOf"/> (add-families D6, D7).
     /// </summary>
     public async Task<RecordPurchaseResult> Record(
         DateTime? occurredAt,
@@ -37,6 +46,7 @@ public sealed class PurchaseService(
         IReadOnlyList<ExpenseCommand> expenses,
         MerchantCommand? merchant = null,
         CapturedReceiptCommand? capture = null,
+        IReadOnlyCollection<long>? notDuplicateOf = null,
         CancellationToken cancellationToken = default)
     {
         if (expenses.Count == 0)
@@ -67,13 +77,79 @@ public sealed class PurchaseService(
 
         var resolvedOccurredAt = ResolveOccurrence(occurredAt, capture);
 
-        // The fast path: one round trip, a clean result, and no exception used as control flow.
-        // The unique index the catch below relies on is what makes the guarantee true when two
-        // requests race (D4).
-        if (await purchases.FindByOccurrenceAndAmount(currentUser.Id, resolvedOccurredAt, amount, cancellationToken) is { } already)
+        var fiscal = capture is { } read
+            ? InvoiceCodes.CarriedBy(read.FiscalPayload, read.Jikr, read.FiscalSource)
+            : null;
+
+        RecordPurchaseResult result;
+        try
         {
-            return AlreadyRecorded(already);
+            // Checked and saved as one, behind a lock on the receipt: of two members saving it at once,
+            // the second waits and then finds the first one's purchase (add-families D8).
+            result = await unitOfWork.InTransaction(
+                async cancellation =>
+                {
+                    await purchases.LockForSaving(InvoiceCodes.Any(fiscal), resolvedOccurredAt, amount, cancellation);
+
+                    return await RecordOnce(
+                        resolvedOccurredAt,
+                        amount,
+                        expenses,
+                        merchant,
+                        capture,
+                        fiscal,
+                        notDuplicateOf,
+                        cancellation);
+                },
+                cancellationToken);
         }
+        catch (DuplicatePurchaseException)
+        {
+            // The unique index is what makes the guarantee true whatever wrote the other purchase
+            // (D4). The winner is what both callers asked for, so it is read back, now that the failed
+            // transaction is over, and returned as a success. The capture, if any, was promoted before
+            // the save was refused: its bytes are safely in the permanent store either way.
+            var winner = await purchases.FindByOccurrenceAndAmount(currentUser.Id, resolvedOccurredAt, amount, cancellationToken)
+                ?? throw ExpensesException.For(
+                    ApplicationErrors.PurchaseNotFound,
+                    "A purchase with this occurrence and amount was recorded concurrently but cannot be read back.",
+                    ("occurredAt", resolvedOccurredAt),
+                    ("amount", amount));
+
+            await DiscardCapture(capture, cancellationToken);
+
+            return await AlreadyRecorded(winner, cancellationToken);
+        }
+
+        // Only once the purchase is committed: a capture whose purchase was not kept can be confirmed again.
+        if (!result.AlreadyRecorded)
+        {
+            await DiscardCapture(capture, cancellationToken);
+        }
+
+        return result;
+    }
+
+    /// <summary>The checks and the save of one new purchase, in the order add-families D6 gives them.</summary>
+    private async Task<RecordPurchaseResult> RecordOnce(
+        DateTime occurredAt,
+        decimal amount,
+        IReadOnlyList<ExpenseCommand> expenses,
+        MerchantCommand? merchant,
+        CapturedReceiptCommand? capture,
+        FiscalInvoice? fiscal,
+        IReadOnlyCollection<long>? notDuplicateOf,
+        CancellationToken cancellationToken)
+    {
+        // The caller's own repeat comes first, so that a retried confirmation succeeds rather than
+        // being refused as its own duplicate.
+        if (await purchases.FindByOccurrenceAndAmount(currentUser.Id, occurredAt, amount, cancellationToken) is { } already)
+        {
+            return await AlreadyRecorded(already, cancellationToken);
+        }
+
+        // Before anything is written or promoted, so a refusal leaves the capture as it was.
+        await _duplicates.RejectRecorded(fiscal, occurredAt, amount, notDuplicateOf, cancellationToken);
 
         // Confirming a capture, a person has seen and could correct only some of each line; a rule
         // broken by a value they never saw is reported to them rather than refusing the purchase.
@@ -94,14 +170,12 @@ public sealed class PurchaseService(
             ? await Promote(toPromote, cancellationToken)
             : null;
 
-        var fiscal = capture is { } read ? FiscalOf(read) : null;
-
         Purchase purchase;
         try
         {
             purchase = Purchase.Record(
                 currentUser.Id,
-                resolvedOccurredAt,
+                occurredAt,
                 amount,
                 lines,
                 resolvedMerchant?.Merchant.Id,
@@ -116,45 +190,25 @@ public sealed class PurchaseService(
             throw DomainErrorTranslation.Purchase(exception);
         }
 
-        try
-        {
-            await purchases.Add(purchase, cancellationToken);
-            await unitOfWork.SaveChanges(cancellationToken);
-        }
-        catch (DuplicatePurchaseException)
-        {
-            // Another writer committed the same pair between the query above and this insert. The
-            // winner is what both callers asked for, so re-query and hand it back as a success. The
-            // capture, if any, was already promoted and is discarded below regardless of who won:
-            // its bytes are safely in the permanent store either way.
-            var winner = await purchases.FindByOccurrenceAndAmount(currentUser.Id, resolvedOccurredAt, amount, cancellationToken)
-                ?? throw ExpensesException.For(
-                    ApplicationErrors.PurchaseNotFound,
-                    "A purchase with this occurrence and amount was recorded concurrently but cannot be read back.",
-                    ("occurredAt", resolvedOccurredAt),
-                    ("amount", amount));
-
-            if (capture?.TempKey is { } raced)
-            {
-                await tempStore.Delete(currentUser.Id, raced, cancellationToken);
-            }
-
-            return AlreadyRecorded(winner);
-        }
-
-        if (capture?.TempKey is { } confirmed)
-        {
-            await tempStore.Delete(currentUser.Id, confirmed, cancellationToken);
-        }
+        await purchases.Add(purchase, cancellationToken);
+        await unitOfWork.SaveChanges(cancellationToken);
 
         return new RecordPurchaseResult(
-            PurchaseView.Of(purchase),
+            await _views.Of(purchase, cancellationToken),
             AlreadyRecorded: false,
             resolvedMerchant is null ? null : MerchantView.Of(resolvedMerchant.Merchant),
             resolvedMerchant?.NewlyAdded ?? false)
         {
             Warnings = warnings ?? [],
         };
+    }
+
+    private async Task DiscardCapture(CapturedReceiptCommand? capture, CancellationToken cancellationToken)
+    {
+        if (capture?.TempKey is { } key)
+        {
+            await tempStore.Delete(currentUser.Id, key, cancellationToken);
+        }
     }
 
     /// <summary>
@@ -165,7 +219,9 @@ public sealed class PurchaseService(
     /// amount held by a different purchase is <see cref="ApplicationErrors.PurchaseOccurrenceConflict"/>,
     /// naming it in <c>conflictingPurchaseId</c>, whether the query finds it first or the unique index
     /// does at save; unlike recording, it is never absorbed. A revision is a person's review, so a
-    /// purchase in NeedsReview moves to Reviewed.
+    /// purchase in NeedsReview moves to Reviewed. Moving it onto another family member's occurrence and
+    /// amount is <see cref="ApplicationErrors.PurchasePossibleDuplicate"/> until that purchase is named in
+    /// <paramref name="notDuplicateOf"/> (add-families D6).
     /// </summary>
     public async Task<PurchaseView> Update(
         long id,
@@ -173,9 +229,10 @@ public sealed class PurchaseService(
         decimal amount,
         IReadOnlyList<ExpenseCommand> expenses,
         MerchantCommand? merchant = null,
+        IReadOnlyCollection<long>? notDuplicateOf = null,
         CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(currentUser.Id, id, cancellationToken);
+        var purchase = await purchases.Require(reaches, id, cancellationToken);
 
         if (expenses.Count == 0)
         {
@@ -186,11 +243,53 @@ public sealed class PurchaseService(
 
         var revisedOccurredAt = DateTime.SpecifyKind(occurredAt, DateTimeKind.Unspecified);
 
+        try
+        {
+            // One transaction behind the lock on the time and amount, as for recording (add-families D8).
+            await unitOfWork.InTransaction(
+                async cancellation =>
+                {
+                    await purchases.LockForSaving([], revisedOccurredAt, amount, cancellation);
+                    await ReviseOnce(purchase, revisedOccurredAt, amount, expenses, merchant, notDuplicateOf, cancellation);
+
+                    return true;
+                },
+                cancellationToken);
+        }
+        catch (DuplicatePurchaseException)
+        {
+            // Another writer took the pair between the query and this update; the index decided, and
+            // the loser is told who won exactly as the query would have told it.
+            var winner = await purchases.FindOtherByOccurrenceAndAmount(currentUser.Id, revisedOccurredAt, amount, id, cancellationToken);
+
+            throw OccurrenceConflict(winner, revisedOccurredAt, amount);
+        }
+
+        return await _views.Of(purchase, cancellationToken);
+    }
+
+    /// <summary>The checks and the save of one revision.</summary>
+    private async Task ReviseOnce(
+        Purchase purchase,
+        DateTime occurredAt,
+        decimal amount,
+        IReadOnlyList<ExpenseCommand> expenses,
+        MerchantCommand? merchant,
+        IReadOnlyCollection<long>? notDuplicateOf,
+        CancellationToken cancellationToken)
+    {
         // The fast path, as for recording, except that a match is a refusal: the person is editing
         // this purchase, and folding it silently into another would lose what they just typed.
-        if (await purchases.FindOtherByOccurrenceAndAmount(currentUser.Id, revisedOccurredAt, amount, id, cancellationToken) is { } other)
+        if (await purchases.FindOtherByOccurrenceAndAmount(currentUser.Id, occurredAt, amount, purchase.Id, cancellationToken) is { } other)
         {
-            throw OccurrenceConflict(other, revisedOccurredAt, amount);
+            throw OccurrenceConflict(other, occurredAt, amount);
+        }
+
+        // Asked only when the purchase moves: correcting a line on one already said to be different
+        // would otherwise ask again every time (add-families D6).
+        if (purchase.OccurredAt != occurredAt || purchase.Amount != amount)
+        {
+            await _duplicates.RejectAlike(occurredAt, amount, notDuplicateOf, cancellationToken);
         }
 
         HashSet<(string Printed, long UnitId)> carried =
@@ -217,27 +316,14 @@ public sealed class PurchaseService(
 
         try
         {
-            purchase.Revise(revisedOccurredAt, amount, lines, resolvedMerchant?.Merchant.Id, merchant?.Text);
+            purchase.Revise(occurredAt, amount, lines, resolvedMerchant?.Merchant.Id, merchant?.Text);
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
         {
             throw DomainErrorTranslation.Purchase(exception);
         }
 
-        try
-        {
-            await unitOfWork.SaveChanges(cancellationToken);
-        }
-        catch (DuplicatePurchaseException)
-        {
-            // Another writer took the pair between the query above and this update; the index
-            // decided, and the loser is told who won exactly as the fast path would have told it.
-            var winner = await purchases.FindOtherByOccurrenceAndAmount(currentUser.Id, revisedOccurredAt, amount, id, cancellationToken);
-
-            throw OccurrenceConflict(winner, revisedOccurredAt, amount);
-        }
-
-        return PurchaseView.Of(purchase);
+        await unitOfWork.SaveChanges(cancellationToken);
     }
 
     /// <summary>
@@ -250,7 +336,7 @@ public sealed class PurchaseService(
     /// </summary>
     public async Task Delete(long id, CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(currentUser.Id, id, cancellationToken);
+        var purchase = await purchases.Require(reaches, id, cancellationToken);
         string? storageKey = purchase.Receipt?.StorageKey;
 
         purchases.Remove(purchase);
@@ -273,7 +359,7 @@ public sealed class PurchaseService(
     /// </summary>
     public async Task<PurchaseView> MarkReviewed(long id, CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.Require(currentUser.Id, id, cancellationToken);
+        var purchase = await purchases.Require(reaches, id, cancellationToken);
 
         try
         {
@@ -289,7 +375,7 @@ public sealed class PurchaseService(
 
         await unitOfWork.SaveChanges(cancellationToken);
 
-        return PurchaseView.Of(purchase);
+        return await _views.Of(purchase, cancellationToken);
     }
 
     /// <summary>
@@ -336,18 +422,18 @@ public sealed class PurchaseService(
             ("occurredAt", occurredAt),
             ("amount", amount));
 
-    /// <summary>Returns one purchase with its expense lines, merchant and derived saving.</summary>
+    /// <summary>
+    /// Returns one purchase with its expense lines, merchant and derived saving: the caller's own, or
+    /// one a member of their family recorded (add-families D3).
+    /// </summary>
     public async Task<PurchaseView> Get(long id, CancellationToken cancellationToken = default)
     {
-        var purchase = await purchases.FindById(currentUser.Id, id, cancellationToken)
-            ?? throw ExpensesException.For(
-                ApplicationErrors.PurchaseNotFound,
-                $"There is no purchase with identifier {id}.",
-                ("id", id));
+        var family = await reaches.Family(cancellationToken);
+        var purchase = await purchases.RequireWithin(family, id, cancellationToken);
 
         // Reading a purchase answers "has the receipt been read yet" in the same read: the receipt
         // is columns on the purchase, not a row to join (D11).
-        return PurchaseView.Of(purchase);
+        return (await _views.Of([purchase], family, cancellationToken))[0];
     }
 
     /// <summary>How many purchases the ledger holds, across every date.</summary>
@@ -407,13 +493,17 @@ public sealed class PurchaseService(
         return new ClearLedgerResult(outcome.CountBefore, notRemoved);
     }
 
-    /// <summary>Date-range filtering, most recent first, paged. Both bounds are inclusive dates.</summary>
+    /// <summary>
+    /// Date-range filtering, most recent first, paged. Both bounds are inclusive dates. The caller's
+    /// own purchases, or their whole family's when <paramref name="scope"/> asks (add-families D3).
+    /// </summary>
     public async Task<IReadOnlyList<PurchaseView>> List(
         DateOnly? from = null,
         DateOnly? to = null,
         int skip = 0,
         int? take = null,
         Purchase.ExtractionState? state = null,
+        LedgerScope scope = LedgerScope.Mine,
         CancellationToken cancellationToken = default)
     {
         int resolvedTake = take ?? DefaultPageSize;
@@ -438,12 +528,13 @@ public sealed class PurchaseService(
 
         // Both bounds are inclusive dates, as a user reads them; the repository turns the upper
         // bound into an exclusive instant so that a purchase late on the last day is included.
+        var family = await reaches.Family(cancellationToken);
         var listed = await purchases.List(
-            currentUser.Id,
+            scope is LedgerScope.Family ? family : reaches.Mine,
             new PurchaseListQuery(from, to, skip, resolvedTake, state),
             cancellationToken);
 
-        return [.. listed.Select(purchase => PurchaseView.Of(purchase))];
+        return await _views.Of(listed, family, cancellationToken);
     }
 
     /// <summary>
@@ -451,16 +542,19 @@ public sealed class PurchaseService(
     /// range is given, as export rows (D1 of add-csv-export). An inverted range is rejected with the
     /// listing's own error. Purchases come oldest first, lines in the order they were recorded, and
     /// merchant, category and unit are named — deactivated ones included — falling back to the
-    /// verbatim text where nothing was matched. Unpaged, and it changes nothing.
+    /// verbatim text where nothing was matched. Unpaged, and it changes nothing. Covers the
+    /// caller's own purchases, or their family's when <paramref name="scope"/> asks (add-families D3).
     /// </summary>
     public async Task<IReadOnlyList<ExportLine>> Export(
         DateOnly? from = null,
         DateOnly? to = null,
+        LedgerScope scope = LedgerScope.Mine,
         CancellationToken cancellationToken = default)
     {
         RejectInvertedRange(from, to);
 
-        var exported = await purchases.ListForExport(currentUser.Id, from, to, cancellationToken);
+        var reach = await reaches.For(scope, cancellationToken);
+        var exported = await purchases.ListForExport(reach, from, to, cancellationToken);
 
         // One read of each dictionary, whatever the row count. Inactive entries are included: a
         // purchase made at a merchant since retired still happened there.
@@ -490,7 +584,8 @@ public sealed class PurchaseService(
                     expense.ListUnitPrice,
                     expense.DiscountAmount,
                     NameOf(expense.CategoryId, categoryNames) ?? expense.CategoryRaw,
-                    expense.Amount));
+                    expense.Amount,
+                    reach.RecordedBy(purchase)));
         })];
     }
 
@@ -539,36 +634,6 @@ public sealed class PurchaseService(
         }
     }
 
-    /// <summary>
-    /// The fiscal invoice a capture read, built from what the caller resubmitted. Empty where the
-    /// capture read none, which the aggregate then does not keep (D35).
-    /// </summary>
-    private static FiscalInvoice FiscalOf(CapturedReceiptCommand capture)
-    {
-        var fiscal = FiscalInvoice.Create();
-        var identifiers = Identifiers(capture);
-
-        // How the identity was established says which slot it belongs in. A payload the client read
-        // is supplied; anything a step established is extracted (D31, D32). No step establishing
-        // anything leaves the payload as the client's own reading, which is the ordinary case for a
-        // capture that arrived with one.
-        if (capture.FiscalSource is FiscalInvoice.FiscalSource.None or FiscalInvoice.FiscalSource.SuppliedAtUpload)
-        {
-            fiscal.SupplyIdentifiers(identifiers.Ikof, capture.Jikr);
-        }
-        else if (identifiers.Ikof is not null || capture.Jikr is not null)
-        {
-            fiscal.RecordExtractedIdentifiers(identifiers.Ikof, capture.Jikr, capture.FiscalSource);
-        }
-
-        // Retained whether or not anything could be read from it: the unparseable payload is
-        // precisely the one a later parser would want back, and it is gone for good once dropped
-        // (D32). Confirmation is the first moment a purchase exists to hold it.
-        fiscal.RecordPayload(capture.FiscalPayload, capture.FiscalSource);
-
-        return fiscal;
-    }
-
     /// <summary>What the capture's fiscal QR payload states, or nothing where it carried none.</summary>
     private static FiscalIdentifiers Identifiers(CapturedReceiptCommand? capture)
         => capture?.FiscalPayload is { Length: > 0 } payload
@@ -605,8 +670,8 @@ public sealed class PurchaseService(
     /// The existing purchase is returned exactly as it stands: its expenses are not appended to or
     /// replaced, and neither is its merchant. A repeated request is absorbed, not applied (D3).
     /// </summary>
-    private static RecordPurchaseResult AlreadyRecorded(Purchase existing)
-        => new(PurchaseView.Of(existing), AlreadyRecorded: true);
+    private async Task<RecordPurchaseResult> AlreadyRecorded(Purchase existing, CancellationToken cancellationToken)
+        => new(await _views.Of(existing, cancellationToken), AlreadyRecorded: true);
 
     /// <summary>
     /// Checked here as well as inside the aggregate, so that the error can carry both amounts вЂ”

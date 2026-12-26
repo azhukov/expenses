@@ -9,7 +9,7 @@ namespace Expenses.Application.Services;
 /// ranked candidates and never a cutoff the backend chose: the caller, normally an assistant, judges
 /// which ones answer its question (D7, D8). Every rule here is validation; the ranking is the port's.
 /// </summary>
-public sealed class ExpenseSearchService(ILedgerSearch search, ICurrentUser currentUser)
+public sealed class ExpenseSearchService(ILedgerSearch search, LedgerReaches reaches)
 {
     public const int DefaultLimit = 20;
 
@@ -22,13 +22,15 @@ public sealed class ExpenseSearchService(ILedgerSearch search, ICurrentUser curr
     /// Groups of expenses sharing a description, most relevant first: at most
     /// <paramref name="limit"/> (default <see cref="DefaultLimit"/>, 1 to <see cref="MaxLimit"/>),
     /// with counts, totals and dates over the inclusive range only. Rejects an empty query, a limit
-    /// out of bounds and an inverted range.
+    /// out of bounds and an inverted range. Covers the caller's own lines, or their family's when
+    /// <paramref name="scope"/> asks (add-families D3).
     /// </summary>
-    public Task<IReadOnlyList<ExpenseGroupView>> SearchGroups(
+    public async Task<IReadOnlyList<ExpenseGroupView>> SearchGroups(
         string query,
         DateOnly? from = null,
         DateOnly? to = null,
         int? limit = null,
+        LedgerScope scope = LedgerScope.Mine,
         CancellationToken cancellationToken = default)
     {
         string trimmed = RequireQuery(query);
@@ -44,17 +46,19 @@ public sealed class ExpenseSearchService(ILedgerSearch search, ICurrentUser curr
 
         RejectInvertedRange(from, to);
 
-        return search.Groups(currentUser.Id, trimmed, from, to, resolvedLimit, cancellationToken);
+        return await search.Groups(await reaches.For(scope, cancellationToken), trimmed, from, to, resolvedLimit, cancellationToken);
     }
 
     /// <summary>
     /// The lines behind the given description texts, matched ignoring case, accents and spacing,
-    /// within the inclusive range. Rejects a request naming no text and an inverted range.
+    /// within the inclusive range. Rejects a request naming no text and an inverted range. Covers the
+    /// caller's own lines, or their family's when <paramref name="scope"/> asks.
     /// </summary>
-    public Task<IReadOnlyList<ExpenseLineView>> Lines(
+    public async Task<IReadOnlyList<ExpenseLineView>> Lines(
         IReadOnlyList<string>? texts,
         DateOnly? from = null,
         DateOnly? to = null,
+        LedgerScope scope = LedgerScope.Mine,
         CancellationToken cancellationToken = default)
     {
         string[] named = [.. (texts ?? []).Where(text => !string.IsNullOrWhiteSpace(text))];
@@ -69,7 +73,7 @@ public sealed class ExpenseSearchService(ILedgerSearch search, ICurrentUser curr
 
         RejectInvertedRange(from, to);
 
-        return search.Lines(currentUser.Id, named, from, to, cancellationToken);
+        return await search.Lines(await reaches.For(scope, cancellationToken), named, from, to, cancellationToken);
     }
 
     /// <summary>

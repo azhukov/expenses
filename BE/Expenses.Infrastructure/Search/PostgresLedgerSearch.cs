@@ -62,7 +62,7 @@ internal sealed class PostgresLedgerSearch(ExpensesDbContext context, IEmbedder 
         """;
 
     public async Task<IReadOnlyList<ExpenseGroupView>> Groups(
-        int ownerId,
+        LedgerReach reach,
         string query,
         DateOnly? from,
         DateOnly? to,
@@ -78,7 +78,7 @@ internal sealed class PostgresLedgerSearch(ExpensesDbContext context, IEmbedder 
                 from expenses e
                 join purchases p on p.id = e.purchase_id
                 left join categories c on c.id = e.category_id
-                where p.user_id = @owner
+                where p.user_id = any(@users)
                   and (@from::date is null or p.occurred_at >= @from::date)
                   and (@to::date is null or p.occurred_at < @to::date + 1)
             ),
@@ -103,10 +103,10 @@ internal sealed class PostgresLedgerSearch(ExpensesDbContext context, IEmbedder 
             limit @limit
             """;
 
-        // The owner filters lines first, like the range: another user's lines are never candidates,
-        // so they cannot add to a group's count or total, nor make a group exist (add-users D5).
+        // Whose they are filters lines first, like the range: a line out of reach is never a candidate,
+        // so it cannot add to a group's count or total, nor make a group exist (add-users D5).
         var parameters = await Prepare(query, limit, from, to, cancellationToken);
-        parameters.Add(new NpgsqlParameter("owner", ownerId));
+        parameters.Add(Users(reach));
 
         return await Query(
             sql,
@@ -124,7 +124,7 @@ internal sealed class PostgresLedgerSearch(ExpensesDbContext context, IEmbedder 
     }
 
     public async Task<IReadOnlyList<ExpenseLineView>> Lines(
-        int ownerId,
+        LedgerReach reach,
         IReadOnlyList<string> texts,
         DateOnly? from,
         DateOnly? to,
@@ -132,13 +132,13 @@ internal sealed class PostgresLedgerSearch(ExpensesDbContext context, IEmbedder 
     {
         const string sql = """
             select p.id, p.occurred_at, coalesce(m.name, p.merchant_raw), e.description, e.amount, e.quantity,
-                   u.code, c.code
+                   u.code, c.code, p.user_id
             from expenses e
             join purchases p on p.id = e.purchase_id
             left join merchants m on m.id = p.merchant_id
             left join units u on u.id = e.unit_id
             left join categories c on c.id = e.category_id
-            where p.user_id = @owner
+            where p.user_id = any(@users)
               and search_key(e.description) in (select search_key(text) from unnest(@texts) text)
               and (@from::date is null or p.occurred_at >= @from::date)
               and (@to::date is null or p.occurred_at < @to::date + 1)
@@ -147,7 +147,7 @@ internal sealed class PostgresLedgerSearch(ExpensesDbContext context, IEmbedder 
 
         NpgsqlParameter[] parameters =
         [
-            new("owner", ownerId),
+            Users(reach),
             new("texts", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = texts.ToArray() },
             Date("from", from),
             Date("to", to),
@@ -164,7 +164,11 @@ internal sealed class PostgresLedgerSearch(ExpensesDbContext context, IEmbedder 
                 reader.GetDecimal(4),
                 reader.GetDecimal(5),
                 reader.IsDBNull(6) ? null : reader.GetString(6),
-                reader.IsDBNull(7) ? null : reader.GetString(7)),
+                reader.IsDBNull(7) ? null : reader.GetString(7))
+            {
+                RecordedBy = reach.EmailOf(reader.GetInt32(8)),
+                IsMine = reach.IsMine(reader.GetInt32(8)),
+            },
             cancellationToken);
     }
 
@@ -208,6 +212,10 @@ internal sealed class PostgresLedgerSearch(ExpensesDbContext context, IEmbedder 
                 reader.IsDBNull(3) ? null : reader.GetDouble(3)),
             cancellationToken);
     }
+
+    /// <summary>The users whose lines a search covers (add-families D2).</summary>
+    private static NpgsqlParameter Users(LedgerReach reach)
+        => new("users", NpgsqlDbType.Array | NpgsqlDbType.Integer) { Value = reach.UserIds.ToArray() };
 
     private static NpgsqlParameter Date(string name, DateOnly? value)
         => new(name, NpgsqlDbType.Date) { Value = value is { } date ? date : DBNull.Value };

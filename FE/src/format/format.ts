@@ -75,6 +75,14 @@ export function describeWhen(occurredAt: string, now: Date = new Date()): string
   }
 }
 
+/** {@link describeWhen}, with the time of day where the receipt gave one. */
+export function describeMoment(occurredAt: string, now: Date = new Date()): string {
+  const time = occurredAt.slice(11, 16)
+  const day = describeWhen(occurredAt, now)
+
+  return time === '' || time === '00:00' ? day : `${day}, ${time}`
+}
+
 /** A calendar month: `month` runs 1 to 12, as a reader counts, not as `Date` does. */
 export interface CalendarMonth {
   year: number

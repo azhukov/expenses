@@ -12,6 +12,7 @@ import {
   type SuppliedFiscalPayload,
 } from '../api/writes'
 import { useSignIn } from '../auth/useSignIn'
+import { type Repeat, repeatOf } from '../capture/duplicates'
 import { fiscalNoticeOf } from '../capture/fiscalNotice'
 import { confirmationOf, type Edits } from '../capture/review'
 import { startScanning } from '../capture/scanner'
@@ -71,6 +72,10 @@ export function Capture() {
   const [result, setResult] = useState<CaptureResult | null>(null)
   const [rejection, setRejection] = useState<string | null>(null)
   const [isConfirming, setIsConfirming] = useState(false)
+  const [repeat, setRepeat] = useState<Repeat | null>(null)
+
+  /** The purchases the user has said this is not, kept so that no answer is asked for twice. */
+  const [different, setDifferent] = useState<number[]>([])
 
   // Observed rather than used: the review needs both, so they are read while the user scans and
   // kept for as long as that takes. A failure is the review's to report, never scanning's (D4).
@@ -184,14 +189,24 @@ export function Capture() {
    * a receipt because the total was a cent out is not a thing to ask of anyone.
    */
   const confirm = useCallback(
-    async (captured: CaptureResult, edits: Edits) => {
+    async (captured: CaptureResult, edits: Edits, notDuplicateOf: number[]) => {
       setRejection(null)
+      setRepeat(null)
       setIsConfirming(true)
 
       try {
-        await recordPurchase(confirmationOf(captured, edits))
+        await recordPurchase({
+          ...confirmationOf(captured, edits),
+          ...(notDuplicateOf.length > 0 ? { notDuplicateOf } : {}),
+        })
       } catch (error) {
-        setRejection(messageOf(error, 'The purchase could not be recorded.'))
+        const repeated = repeatOf(error)
+
+        if (repeated !== null) {
+          setRepeat(repeated)
+        } else {
+          setRejection(messageOf(error, 'The purchase could not be recorded.'))
+        }
 
         return
       } finally {
@@ -246,8 +261,24 @@ export function Capture() {
       <main>
         <CaptureReview
           capture={result}
-          onConfirm={edits => void confirm(result, edits)}
+          onConfirm={edits => void confirm(result, edits, different)}
           failure={rejection}
+          recorded={repeat?.kind === 'recorded' ? repeat.purchase : null}
+          question={
+            repeat?.kind === 'possible'
+              ? {
+                  match: repeat.purchase,
+                  // Replaced, so that Back does not return to a capture that is already dealt with.
+                  onSame: () =>
+                    void navigate(`/purchases/${repeat.purchase.purchaseId}`, { replace: true }),
+                  onDifferent: edits => {
+                    const answered = [...different, repeat.purchase.purchaseId]
+                    setDifferent(answered)
+                    void confirm(result, edits, answered)
+                  },
+                }
+              : null
+          }
           isConfirming={isConfirming}
         />
       </main>

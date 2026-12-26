@@ -288,9 +288,16 @@ public sealed class FiscalCaptureTests(PostgresFixture postgres) : IAsyncLifetim
         Assert.Equal(id, again.GetProperty("alreadyRecorded").GetProperty("purchaseId").GetInt64());
         Assert.Equal(occurredAt, again.GetProperty("alreadyRecorded").GetProperty("occurredAt").GetDateTime());
 
+        var report = again.GetProperty("alreadyRecorded");
+        Assert.Equal(59.65m, report.GetProperty("amount").GetDecimal());
+        Assert.Equal(GoogleTokens.Owner, report.GetProperty("recordedBy").GetString());
+        Assert.True(report.GetProperty("isMine").GetBoolean());
+        Assert.True(report.GetProperty("preventsConfirmation").GetBoolean());
+
         // The image endpoint names it too, from a payload that arrived beside a photograph.
         var photographed = await ExpensesApi.Read<JsonElement>(await CaptureImage(Payload(ikof)));
         Assert.Equal(id, photographed.GetProperty("alreadyRecorded").GetProperty("purchaseId").GetInt64());
+        Assert.True(photographed.GetProperty("alreadyRecorded").GetProperty("preventsConfirmation").GetBoolean());
     }
 
     [Fact]

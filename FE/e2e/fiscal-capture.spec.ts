@@ -1,6 +1,13 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
-import { confirmByHand, receipt, uniqueAmount } from './steps.js'
+import {
+  aimedAt,
+  confirmByHand,
+  forgetInvoice,
+  payloadFor,
+  receipt,
+  uniqueAmount,
+} from './steps.js'
 
 /**
  * QR-first capture with a live camera (D40): the code is read and sent on its own. Where the
@@ -24,66 +31,14 @@ const recordedIkof = '32AA324CFF5030271E16D59F7F8EF636'
 /** The invoice code the stub portal refuses with a 500 (e2e/portal/server.mjs). */
 const refusedIkof = 'E2EPORTALREFUSES500'
 
-function payloadFor(ikof: string): string {
-  return (
-    `https://mapr.tax.gov.me/ic/#/verify?iic=${ikof}` +
-    '&tin=02365928&crtd=2026-08-29T14:59:22+02:00&prc=59.65'
-  )
-}
-
-type Captured = { state: string; fiscalPayload: string | null; supplied: { ikof: string | null } }
-
-/**
- * Points the camera at a code carrying `payload`, and returns what the ledger answered to each
- * capture, keyed by path.
- *
- * The scanner library reads through the browser's own BarcodeDetector where there is one, so a
- * detector that "sees" this payload in every frame drives the real scanner module end to end, with
- * nothing in the client replaced (D40). The ledger's answer is read rather than the request because
- * the browser streams a multipart body that the test cannot read, and the answer echoes the payload
- * it was handed and the identifiers it parsed from it.
- */
-async function aimedAt(page: Page, payload: string): Promise<Map<string, Captured>> {
-  await page.addInitScript(read => {
-    class Detector {
-      static getSupportedFormats() {
-        return Promise.resolve(['qr_code'])
-      }
-
-      detect() {
-        return Promise.resolve([
-          {
-            rawValue: read,
-            format: 'qr_code',
-            boundingBox: new DOMRectReadOnly(0, 0, 10, 10),
-            cornerPoints: [
-              { x: 0, y: 0 },
-              { x: 10, y: 0 },
-              { x: 10, y: 10 },
-              { x: 0, y: 10 },
-            ],
-          },
-        ])
-      }
-    }
-
-    Object.defineProperty(window, 'BarcodeDetector', { value: Detector })
-  }, payload)
-
-  const captured = new Map<string, Captured>()
-  page.on('response', async response => {
-    const path = new URL(response.url()).pathname
-    if (response.request().method() === 'POST' && path.startsWith('/receipts/capture')) {
-      captured.set(path, (await response.json()) as never)
-    }
-  })
-
-  return captured
-}
-
 test('a code whose invoice is fetched goes to review and is confirmed with no photograph', async ({
   page,
+  request,
 }) => {
+  // The stub portal holds one invoice, and the ledger takes it once (add-families, D5): on a stack
+  // kept from an earlier run it is there already, so that run's purchase goes first.
+  await forgetInvoice(request, recordedIkof)
+
   const payload = payloadFor(recordedIkof)
   const captured = await aimedAt(page, payload)
 

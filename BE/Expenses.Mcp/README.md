@@ -27,15 +27,16 @@ Neither host applies migrations; that is the API's job (D15).
 
 ## Whom the tools act as
 
-Every tool call acts as the user whose **MCP key** it carries, and sees only that user's purchases
-(add-users D9). A user generates their key in the browser client, under Settings → MCP key.
+Every tool call acts as the user whose **MCP key** it carries, and sees that user's purchases, and
+their family's where a tool is asked for them (add-users D9, add-families D3). Only the user's own can
+be changed: another member's is refused with `purchase.not_owner`. A user generates their key in the browser client, under Settings → MCP key.
 
 | Transport | Where the key comes from | Without a valid key |
 | --- | --- | --- |
 | stdio | `EXPENSES_MCP_KEY`, read at startup and checked again on every tool call | the host refuses to start; a key regenerated meanwhile fails the next call with `auth.mcp_key_invalid` |
 | HTTP | `Authorization: Bearer exk_…` on every request | `401 auth.unauthenticated`, before any tool runs |
 
-No tool manages users or reveals a key: those are HTTP-only. The key never appears in a log or an
+No tool manages users or families, or reveals a key: those are HTTP-only. The key never appears in a log or an
 error.
 
 Client configuration for stdio, and the HTTP alternative, are in
@@ -49,9 +50,9 @@ Seventeen tools in four groups. Every one delegates to a use case and validates 
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `record_purchase` | `occurredAt`, `amount`, `expenses[]`, `merchant?` | summary sentence, `alreadyRecorded`, `merchantNewlyAdded`, the purchase |
+| `record_purchase` | `occurredAt`, `amount`, `expenses[]`, `merchant?`, `notDuplicateOf?` | summary sentence, `alreadyRecorded`, `merchantNewlyAdded`, the purchase |
 | `get_purchase` | `id` | one purchase with its lines, merchant, discounts and total saving |
-| `list_purchases` | `from?`, `to?`, `skip`, `take?` (≤200) | purchases in an inclusive date range, most recent first |
+| `list_purchases` | `from?`, `to?`, `skip`, `take?` (≤200), `state?`, `scope?` (`Mine`, the default, or `Family`) | purchases in an inclusive date range, most recent first, each with `recordedBy` and `isMine` |
 | `count_purchases` | none | `count`: how many purchases the ledger holds, across every date |
 
 **Clearing the ledger is not available over MCP.** HTTP can delete every purchase
@@ -68,6 +69,17 @@ that decided to clear (D5 of `add-clear-all-expenses`). `count_purchases` itself
 already recorded is returned as it stands rather than duplicated, and `alreadyRecorded` says so
 (D3). That is a success, not an error — an assistant that retries after a timeout gets the original
 purchase back, not a second one.
+
+**A family records a receipt once** (add-families D5 to D7). Two refusals cover it, for `record_purchase`,
+`confirm_capture` and `update_purchase`:
+
+- `purchase.invoice_already_recorded`: a member recorded the same fiscal invoice. Nothing overrides it.
+- `purchase.possible_duplicate`: it only looks the same, such as another member's purchase at the same
+  time for the same amount. The assistant asks the user, and only if they say it is a different purchase
+  calls again with that purchase's identifier in `notDuplicateOf`. Each refusal names one match, so a
+  second one is asked about too. A revision is asked about only when its time or amount changes.
+
+Both messages name the purchase, its amount and time, and who recorded it.
 
 `occurredAt` is local wall-clock time; no timezone is applied. The line amounts must sum **exactly**
 to `amount`, or the call fails with `purchase.reconciliation_mismatch`.
@@ -121,8 +133,8 @@ reporting can roll a branch's spending up.
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `search_expenses` | `query`, `from?`, `to?`, `limit?` (1–100, default 20) | `groups`: description (most frequent spelling), `score`, `matchedText`, `lineCount`, `total`, `categoryCodes`, `firstDate`, `lastDate` |
-| `search_expenses` | `texts[]`, `from?`, `to?` | `lines`: purchase id, occurrence, merchant, description, amount, quantity, unit code, category code |
+| `search_expenses` | `query`, `from?`, `to?`, `limit?` (1–100, default 20), `scope?` | `groups`: description (most frequent spelling), `score`, `matchedText`, `lineCount`, `total`, `categoryCodes`, `firstDate`, `lastDate` |
+| `search_expenses` | `texts[]`, `from?`, `to?`, `scope?` | `lines`: purchase id, occurrence, merchant, description, amount, quantity, unit code, category code, `recordedBy`, `isMine` |
 | `search_categories` | `query`, `includeInactive` | code, name, parent code, `score`, at most 10 |
 
 Search matches **by meaning and by spelling at once** (add-semantic-expense-search): "coffee" finds
@@ -185,5 +197,6 @@ The purchase amount is 24.90 while its expenses sum to 23.40. [purchase.reconcil
 
 Codes are part of the contract and are not reworded casually; the full list is
 [ApplicationErrors.cs](../Expenses.Application/Errors/ApplicationErrors.cs). The ones an assistant
-meets most: `purchase.reconciliation_mismatch`, `purchase.not_found`, `category.not_found`,
+meets most: `purchase.reconciliation_mismatch`, `purchase.not_found`, `purchase.not_owner`,
+`purchase.invoice_already_recorded`, `purchase.possible_duplicate`, `category.not_found`,
 `category.inactive`, `category.duplicate_code`, `unit.not_found`, `merchant.not_found`.

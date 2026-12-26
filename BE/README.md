@@ -94,22 +94,53 @@ tokens with a key generated per run (`Harness/GoogleTokens.cs`), so they never r
 ### Users and ownership
 
 Every purchase belongs to one user, and every purchase read, write, search, count, export and clear
-sees only the caller's own (add-users). Another user's purchase answers exactly as a missing one:
-404, never 403. Categories, units, unit aliases and merchants are shared by everyone. The migration
+sees only the caller's own (add-users), except for what a [family](#families) shares. The purchase of
+a user outside it answers exactly as a missing one: 404, never 403. Categories, units, unit aliases and merchants are shared by everyone. The migration
 that introduced users gave every existing purchase to the first administrator.
 
 | Endpoint | Who | Effect |
 | --- | --- | --- |
-| `GET /me` | any user | Own address, whether an administrator, whether an MCP key is held. Never the key. |
+| `GET /me` | any user | Own address, whether an administrator, whether an MCP key is held, and own family. Never the key. |
 | `POST /me/mcp-key` | any user | A new MCP key, replacing the old one at once. Answered with `Cache-Control: no-store`: the only time the key is ever shown. |
 | `GET /users` | administrator | Every user. |
 | `POST /users` `{ email }` | administrator | Admits an address. `409 user.exists`, `400 user.email_invalid`. |
 | `PUT /users/{id}/admin` `{ isAdmin }` | administrator | Grants or revokes administrator. `409 user.last_administrator` for the last one. |
 | `DELETE /users/{id}` | administrator | `409 user.owns_purchases` (with `purchaseCount`) while they own purchases; `409 user.last_administrator`. |
+| `GET /families` | administrator | Every family, with its number of members. |
+| `POST /families` `{ name }` | administrator | Creates one with no members. `409 family.exists`, ignoring letter case. |
+| `PUT /families/{id}` `{ name }` | administrator | Renames it. `409 family.exists`. |
+| `DELETE /families/{id}` | administrator | `409 family.has_members` until it is empty. |
+| `PUT /users/{id}/family` `{ familyId }` | administrator | Puts a user in a family, or in none with `null`. |
 
 **MCP keys** are `exk_` followed by 43 URL-safe characters (256 random bits). Only their SHA-256 is
 stored, in `users.mcp_key_hash`. Every MCP call looks the key up again, so a regenerated key stops
 working on the next call.
+
+### Families
+
+A user is in one family or none (add-families). Members see each other's purchases, those recorded
+before joining included, and leaving takes one's own along: nothing is copied, membership is read on
+every request.
+
+- **Reading.** One purchase, and its receipt image, can be read by anyone in the family. Lists, search
+  and export answer for the caller alone unless asked with `?scope=family` (`scope` on the MCP tools).
+  Every purchase says who recorded it (`recordedBy`, `isMine`).
+- **Changing.** Only the user who recorded a purchase may edit, accept, delete or re-extract it. A
+  member who tries is refused with `403 purchase.not_owner`. Counting and clearing the ledger only
+  ever concern one's own.
+- **One receipt is recorded once per family.** Where the exact fiscal invoice code (IKOF) of a new
+  purchase is already on one of the family's, it is refused with `409 purchase.invoice_already_recorded`,
+  whatever the date and amount say, and nothing overrides that. A code is exact when the fiscal QR or
+  the fiscal service gave it; one read from print may be misread, and only raises the question below.
+  To record the receipt anyway, the earlier purchase has to be deleted.
+- **What only looks the same is asked about.** A family member's purchase with the same time and amount
+  is refused with `409 purchase.possible_duplicate`. Both refusals name the purchase (`purchaseId`,
+  `occurredAt`, `amount`, `recordedBy`, `isMine`). Repeating the request with that id in
+  `notDuplicateOf` records it.
+- **Receipts two users both had before joining** are kept, and each names the other in
+  `alsoRecordedBy`.
+
+A user in no family is held to the same rules within their own purchases.
 
 ## Database provisioning
 
@@ -184,6 +215,9 @@ discount_amount, category, amount`. The purchase total is not repeated on each l
 `amount` gives the right total for any range. Merchant, category and unit are names (the unit's
 symbol), with deactivated ones still named. Where nothing was matched, the verbatim receipt text
 is used. Purchases come oldest first, with lines in the order they were recorded.
+
+`?scope=family` exports the whole [family](#families)'s, with a last column `recorded_by` holding the
+address of whoever recorded the purchase, and a name beginning with `family-`.
 
 The dialect is fixed:
 - UTF-8 with a byte-order mark, which Excel needs to read `č`, `ć` and Cyrillic.

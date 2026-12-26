@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 
 namespace Expenses.Application.Tests.Fakes;
@@ -11,9 +12,11 @@ internal static class Identity
 {
     public static T WithId<T>(this T entity, long id)
     {
-        typeof(T).GetProperty("Id", BindingFlags.Public | BindingFlags.Instance)!
-            .GetSetMethod(nonPublic: true)!
-            .Invoke(entity, [id]);
+        var property = typeof(T).GetProperty("Id", BindingFlags.Public | BindingFlags.Instance)!;
+
+        // Users and families are numbered by int, everything else by long.
+        property.GetSetMethod(nonPublic: true)!
+            .Invoke(entity, [Convert.ChangeType(id, property.PropertyType, CultureInfo.InvariantCulture)]);
 
         return entity;
     }

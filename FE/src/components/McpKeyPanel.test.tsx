@@ -40,7 +40,12 @@ function renderPanel(client = new QueryClient({ defaultOptions: { queries: { ret
 }
 
 beforeEach(() => {
-  account.mockResolvedValue({ email: 'owner@example.com', isAdmin: true, hasMcpKey: false })
+  account.mockResolvedValue({
+    email: 'owner@example.com',
+    isAdmin: true,
+    hasMcpKey: false,
+    family: null,
+  })
 })
 
 afterEach(() => {
@@ -58,7 +63,12 @@ describe('The settings screen offers an MCP key panel', () => {
   })
 
   it('asks before regenerating, saying the current key will stop working', async () => {
-    account.mockResolvedValue({ email: 'owner@example.com', isAdmin: true, hasMcpKey: true })
+    account.mockResolvedValue({
+      email: 'owner@example.com',
+      isAdmin: true,
+      hasMcpKey: true,
+      family: null,
+    })
     renderPanel()
 
     await userEvent.click(await screen.findByRole('button', { name: /regenerate/i }))
@@ -75,7 +85,12 @@ describe('The settings screen offers an MCP key panel', () => {
   })
 
   it('cancelling the confirmation generates nothing', async () => {
-    account.mockResolvedValue({ email: 'owner@example.com', isAdmin: true, hasMcpKey: true })
+    account.mockResolvedValue({
+      email: 'owner@example.com',
+      isAdmin: true,
+      hasMcpKey: true,
+      family: null,
+    })
     renderPanel()
 
     await userEvent.click(await screen.findByRole('button', { name: /regenerate/i }))
@@ -109,7 +124,12 @@ describe('A generated key is shown once', () => {
     await screen.findByText(KEY)
 
     first.unmount()
-    account.mockResolvedValue({ email: 'owner@example.com', isAdmin: true, hasMcpKey: true })
+    account.mockResolvedValue({
+      email: 'owner@example.com',
+      isAdmin: true,
+      hasMcpKey: true,
+      family: null,
+    })
     renderPanel(first.client)
 
     expect(await screen.findByText(/an mcp key exists/i)).toBeInTheDocument()

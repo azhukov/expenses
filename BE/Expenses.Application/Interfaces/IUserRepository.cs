@@ -29,6 +29,12 @@ public interface IUserRepository
     /// </summary>
     Task<int> CountAdministratorsForUpdate(CancellationToken cancellationToken = default);
 
+    /// <summary>Everyone in a family, by address (add-families D2).</summary>
+    Task<IReadOnlyList<User>> ListMembers(int familyId, CancellationToken cancellationToken = default);
+
+    /// <summary>How many users each family has; one without members is absent.</summary>
+    Task<IReadOnlyDictionary<int, int>> CountMembers(CancellationToken cancellationToken = default);
+
     Task Add(User user, CancellationToken cancellationToken = default);
 
     void Remove(User user);

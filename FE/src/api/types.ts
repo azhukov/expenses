@@ -51,6 +51,12 @@ export interface PurchaseView {
   savingPercentage: number | null
   /** Null when the purchase carries neither an image nor a fiscal invoice. */
   extractionState: ExtractionState | null
+  /** The address of the user who recorded it: the reader, or a member of their family. */
+  recordedBy: string
+  /** Whether that is the reader, who alone may change it (add-families). */
+  isMine: boolean
+  /** The address of another member whose purchase carries the same invoice, or null. */
+  alsoRecordedBy: string | null
 }
 
 /** A merchant in the dictionary the ledger learns. It has no code; its identity is its tax id. */
@@ -184,8 +190,8 @@ export interface CaptureResult {
   fiscalSource: FiscalSource
   fiscalPayload: string | null
   /**
-   * The purchase already carrying the invoice this capture established, where one does. A warning
-   * for review, never a refusal.
+   * The family's purchase already carrying the invoice this capture established, where one does. A
+   * warning for review, unless it says that it prevents confirming.
    */
   alreadyRecorded: AlreadyRecordedInvoice | null
   /**
@@ -232,11 +238,21 @@ export interface FiscalPortalRequest {
   form: Record<string, string>
 }
 
-/** The purchase a capture's invoice appears to be recorded against already. */
-export interface AlreadyRecordedInvoice {
+/** A purchase of the family's that another appears to repeat, as the ledger names it. */
+export interface RecordedPurchase {
   purchaseId: number
   /** Offset-less wall-clock time, like every `occurredAt`. */
   occurredAt: string
+  amount: number
+  /** The address of the user who recorded it. */
+  recordedBy: string
+  isMine: boolean
+}
+
+/** The purchase a capture's invoice appears to be recorded against already. */
+export interface AlreadyRecordedInvoice extends RecordedPurchase {
+  /** The invoice codes are exact on both sides, so the ledger will refuse to confirm the capture. */
+  preventsConfirmation: boolean
 }
 
 /**
@@ -270,11 +286,24 @@ export interface UnitView {
   aliases: string[]
 }
 
+/** A family as an account or a user refers to it (add-families). */
+export interface FamilyReference {
+  id: number
+  name: string
+}
+
+/** A family as an administrator sees one. */
+export interface FamilyView extends FamilyReference {
+  memberCount: number
+}
+
 /** The signed-in user's own account: whether they hold an MCP key, never the key (add-users). */
 export interface AccountView {
   email: string
   isAdmin: boolean
   hasMcpKey: boolean
+  /** The family whose purchases the user shares, or null. */
+  family: FamilyReference | null
 }
 
 /** A key just generated: the one time the ledger reveals it (add-users D9). */
@@ -288,4 +317,5 @@ export interface UserView {
   email: string
   isAdmin: boolean
   hasMcpKey: boolean
+  family: FamilyReference | null
 }

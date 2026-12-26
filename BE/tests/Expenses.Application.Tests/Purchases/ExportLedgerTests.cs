@@ -15,7 +15,7 @@ public sealed class ExportLedgerTests
     private readonly InMemoryLedger _ledger = new();
 
     private PurchaseService Subject
-        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger, _ledger.Reaches);
 
     // ---- The ledger can be exported for a chosen range ---------------------
 

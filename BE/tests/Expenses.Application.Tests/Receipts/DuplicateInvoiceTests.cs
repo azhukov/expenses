@@ -1,4 +1,5 @@
 using Expenses.Application.Dtos;
+using Expenses.Application.Errors;
 using Expenses.Application.Interfaces;
 using Expenses.Application.Services;
 using Expenses.Application.Tests.Fakes;
@@ -8,8 +9,9 @@ namespace Expenses.Application.Tests.Receipts;
 
 /// <summary>
 /// Scenarios from receipt-ingestion, "A capture reports an invoice already recorded": "A receipt
-/// scanned twice", "A duplicate can still be confirmed", "A new invoice", "No invoice identification
-/// code" — over both capture paths, and whichever way the code was established (D39).
+/// scanned twice", "An exact duplicate cannot be confirmed", "A duplicate can still be confirmed", "A new
+/// invoice", "No invoice identification code" — over both capture paths, and whichever way the code was
+/// established (D39) — and "The already-recorded report considers only the caller's family" (add-families).
 /// </summary>
 public sealed class DuplicateInvoiceTests
 {
@@ -103,33 +105,97 @@ public sealed class DuplicateInvoiceTests
     }
 
     [Fact]
-    public async Task A_duplicate_can_still_be_confirmed()
+    public async Task An_exact_duplicate_cannot_be_confirmed()
     {
         GivenRecorded(s_first, supplied: Ikof);
         var captured = await Subject(FakeStep.Retrieving("fiscal", Results.Reconciling("fiscal"), FiscalIdentifiers.None))
             .CaptureFiscal(Payload);
-        Assert.NotNull(captured.AlreadyRecorded);
 
-        var recorded = await new PurchaseService(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger)
+        Assert.True(captured.AlreadyRecorded?.PreventsConfirmation);
+        var refused = await Assert.ThrowsAsync<ExpensesException>(() => Confirm(captured));
+        Assert.Equal(ApplicationErrors.PurchaseInvoiceAlreadyRecorded, refused.Error.Code);
+        Assert.Single(_ledger.Purchases);
+    }
+
+    /// <summary>
+    /// Until add-families every duplicate could be confirmed through (D39). That decision is reversed
+    /// for a code that is exact on both sides, above; it stands for one read as printed text.
+    /// </summary>
+    [Fact]
+    public async Task A_duplicate_can_still_be_confirmed()
+    {
+        GivenRecorded(s_first, supplied: Ikof);
+        var captured = await Subject(FakeStep.ReadingText("vision", Results.Reconciling("vision"), new FiscalIdentifiers(Ikof)))
+            .Capture(Jpeg(4));
+
+        Assert.False(captured.AlreadyRecorded?.PreventsConfirmation);
+        Assert.False((await Confirm(captured)).AlreadyRecorded);
+        Assert.Equal(2, _ledger.Purchases.Count);
+    }
+
+    [Fact]
+    public async Task The_same_invoice_recorded_by_a_family_member()
+    {
+        var earlier = GivenRecorded(s_first, supplied: Ikof);
+        GivenSignedIn("friend@example.com", inOwnersFamily: true);
+
+        var reported = (await Subject(FakeStep.Silent("fiscal")).CaptureFiscal(Payload)).AlreadyRecorded;
+
+        Assert.Equal(new AlreadyRecordedInvoice(earlier.Id, s_first, 8.48m, "owner@example.com", IsMine: false, PreventsConfirmation: true), reported);
+    }
+
+    [Fact]
+    public async Task The_same_invoice_recorded_by_another_user()
+    {
+        GivenRecorded(s_first, supplied: Ikof);
+        GivenSignedIn("friend@example.com", inOwnersFamily: false);
+
+        Assert.Null((await Subject(FakeStep.Silent("fiscal")).CaptureFiscal(Payload)).AlreadyRecorded);
+    }
+
+    [Fact]
+    public async Task One_that_prevents_confirmation_is_reported_before_a_later_one_that_does_not()
+    {
+        var exact = GivenRecorded(s_first, supplied: Ikof);
+        GivenRecorded(s_first.AddDays(1), extracted: Ikof, amount: 1.00m, source: FiscalInvoice.FiscalSource.ReadAsText);
+
+        var reported = (await Subject(FakeStep.Silent("fiscal")).CaptureFiscal(Payload)).AlreadyRecorded;
+
+        Assert.Equal(exact.Id, reported?.PurchaseId);
+        Assert.True(reported?.PreventsConfirmation);
+    }
+
+    private Task<RecordPurchaseResult> Confirm(CaptureResult captured)
+        => new PurchaseService(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger, _ledger.Reaches)
             .Record(
                 s_first.AddMinutes(1),
                 8.48m,
                 [new ExpenseCommand("Groceries", 8.48m, UnitCode: "PCS")],
                 capture: new CapturedReceiptCommand(
-                    TempKey: null,
+                    captured.TempKey,
                     captured.State,
                     FiscalSource: captured.FiscalSource,
                     FiscalPayload: captured.FiscalPayload));
 
-        Assert.False(recorded.AlreadyRecorded);
-        Assert.Equal(2, _ledger.Purchases.Count);
+    private void GivenSignedIn(string email, bool inOwnersFamily)
+    {
+        var user = _ledger.Given(User.Create(email));
+
+        if (inOwnersFamily)
+        {
+            int family = _ledger.Given(Family.Create("Home")).Id;
+            user.JoinFamily(family);
+            ((IUserRepository)_ledger).FindById(1).Result!.JoinFamily(family);
+        }
+
+        _ledger.CurrentUserId = user.Id;
     }
 
-    private Purchase GivenRecorded(DateTime occurredAt, string? supplied = null, string? extracted = null, decimal amount = 8.48m)
+    private Purchase GivenRecorded(DateTime occurredAt, string? supplied = null, string? extracted = null, decimal amount = 8.48m, FiscalInvoice.FiscalSource source = FiscalInvoice.FiscalSource.DecodedFromCode)
     {
         var invoice = FiscalInvoice.Create();
         invoice.SupplyIdentifiers(supplied, jikr: null);
-        invoice.RecordExtractedIdentifiers(extracted, jikr: null, FiscalInvoice.FiscalSource.DecodedFromCode);
+        invoice.RecordExtractedIdentifiers(extracted, jikr: null, source);
 
         return _ledger.Given(Purchase.Record(
             userId: 1,
@@ -141,7 +207,7 @@ public sealed class DuplicateInvoiceTests
     }
 
     private ReceiptService Subject(params IExtractionStep[] steps)
-        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade(steps), _ledger, _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade(steps), _ledger, _ledger, _ledger.Reaches);
 
     private static byte[] Jpeg(byte seed) => [0xFF, 0xD8, 0xFF, seed, 0x01, 0x02];
 }

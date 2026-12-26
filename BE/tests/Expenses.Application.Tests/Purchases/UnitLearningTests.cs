@@ -38,10 +38,10 @@ public sealed class UnitLearningTests
     }
 
     private PurchaseService Purchases
-        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, new MerchantService(_ledger, _ledger), _ledger, _ledger, _ledger, _ledger, _ledger, _ledger.Reaches);
 
     private ReceiptService Receipts
-        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([]), _ledger, _ledger);
+        => new(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([]), _ledger, _ledger, _ledger.Reaches);
 
     // ---- Resolving a line's unit from its printed text ---------------------
 
@@ -210,7 +210,7 @@ public sealed class UnitLearningTests
                 ],
                 total: 2.50m)).ReadingImage();
 
-        await new ReceiptService(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([vision]), _ledger, _ledger)
+        await new ReceiptService(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([vision]), _ledger, _ledger, _ledger.Reaches)
             .RerunExtraction(purchase.Id);
         var confirmed = await Receipts.ConfirmCandidates(purchase.Id);
 
@@ -299,7 +299,7 @@ public sealed class UnitLearningTests
                 ],
                 total: 3.50m)).ReadingImage();
 
-        await new ReceiptService(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([vision]), _ledger, _ledger)
+        await new ReceiptService(_ledger, _ledger, _ledger, _ledger, _ledger, _ledger, _ledger, new ExtractionCascade([vision]), _ledger, _ledger, _ledger.Reaches)
             .RerunExtraction(purchase.Id);
         var confirmed = await Receipts.ConfirmCandidates(purchase.Id);
 

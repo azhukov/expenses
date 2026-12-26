@@ -18,6 +18,9 @@ public static class LedgerCsv
     public const string Header =
         "purchase_id,occurred_at,merchant,description,quantity,unit,unit_price,list_unit_price,discount_amount,category,amount";
 
+    /// <summary>The columns of a family's export, which must say whose each line is (add-families D3).</summary>
+    public const string FamilyHeader = Header + ",recorded_by";
+
     private const string RowEnd = "\r\n";
 
     /// <summary>
@@ -28,9 +31,10 @@ public static class LedgerCsv
 
     private static readonly char[] s_needsQuoting = [',', '"', '\r', '\n'];
 
-    public static byte[] Write(IReadOnlyList<ExportLine> lines)
+    public static byte[] Write(IReadOnlyList<ExportLine> lines, LedgerScope scope = LedgerScope.Mine)
     {
-        var text = new StringBuilder(Header).Append(RowEnd);
+        bool namesRecorder = scope is LedgerScope.Family;
+        var text = new StringBuilder(namesRecorder ? FamilyHeader : Header).Append(RowEnd);
 
         foreach (var line in lines)
         {
@@ -44,8 +48,14 @@ public static class LedgerCsv
                 .Append(Money(line.ListUnitPrice)).Append(',')
                 .Append(Money(line.DiscountAmount)).Append(',')
                 .Append(Field(line.Category)).Append(',')
-                .Append(Money(line.Amount))
-                .Append(RowEnd);
+                .Append(Money(line.Amount));
+
+            if (namesRecorder)
+            {
+                text.Append(',').Append(Field(line.RecordedBy));
+            }
+
+            text.Append(RowEnd);
         }
 
         return [.. s_encoding.GetPreamble(), .. s_encoding.GetBytes(text.ToString())];

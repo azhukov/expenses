@@ -31,6 +31,9 @@ function purchase(
     totalSaving: 0,
     savingPercentage: null,
     extractionState,
+    recordedBy: 'owner@example.com',
+    isMine: true,
+    alsoRecordedBy: null,
   }
 }
 

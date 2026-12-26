@@ -2,6 +2,7 @@ import { read, readBlob } from './client'
 import type {
   AccountView,
   CategoryView,
+  FamilyView,
   MerchantView,
   PurchaseView,
   UnitView,
@@ -14,6 +15,12 @@ export interface DateRange {
   to: string
 }
 
+/**
+ * Whose purchases a read covers: the user's own, which is the ledger's default, or their whole
+ * family's. For a user in no family the two are the same (add-families).
+ */
+export type Scope = 'mine' | 'family'
+
 /** The largest page the ledger serves; asking for less only means more round trips. */
 const PAGE_SIZE = 200
 
@@ -23,7 +30,10 @@ const PAGE_SIZE = 200
  * month total summed from the first page alone silently drops the oldest purchases. A purchase
  * recorded between two reads shifts the pages and would repeat one, so repeats are dropped by id.
  */
-export async function listPurchases(range: DateRange): Promise<PurchaseView[]> {
+export async function listPurchases(
+  range: DateRange,
+  scope: Scope = 'mine',
+): Promise<PurchaseView[]> {
   const purchases: PurchaseView[] = []
   const seen = new Set<number>()
 
@@ -34,6 +44,11 @@ export async function listPurchases(range: DateRange): Promise<PurchaseView[]> {
       skip: String(skip),
       take: String(PAGE_SIZE),
     })
+
+    if (scope === 'family') {
+      query.set('scope', scope)
+    }
+
     const page = await read<PurchaseView[]>(`/purchases?${query.toString()}`)
 
     for (const purchase of page) {
@@ -91,12 +106,14 @@ export async function countPurchases(): Promise<number> {
  * The ledger as a CSV file, for every purchase or an inclusive range: the bytes the ledger wrote,
  * untouched, for the caller to save (ledger-export).
  */
-export function exportPurchases(range?: DateRange): Promise<Blob> {
-  const query = range
-    ? `?${new URLSearchParams({ from: range.from, to: range.to }).toString()}`
-    : ''
+export function exportPurchases(range?: DateRange, scope: Scope = 'mine'): Promise<Blob> {
+  const query = new URLSearchParams(range ? { from: range.from, to: range.to } : {})
 
-  return readBlob(`/purchases/export${query}`, 'text/csv')
+  if (scope === 'family') {
+    query.set('scope', scope)
+  }
+
+  return readBlob(`/purchases/export${query.size > 0 ? `?${query.toString()}` : ''}`, 'text/csv')
 }
 
 /**
@@ -115,4 +132,9 @@ export function readMyAccount(): Promise<AccountView> {
 /** Every user of the ledger. Refused with `auth.not_administrator` for anyone else (add-users). */
 export function listUsers(): Promise<UserView[]> {
   return read<UserView[]>('/users')
+}
+
+/** Every family, with how many members it has. Refused, as the users are, for anyone else. */
+export function listFamilies(): Promise<FamilyView[]> {
+  return read<FamilyView[]>('/families')
 }

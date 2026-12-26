@@ -162,7 +162,8 @@ public sealed class LedgerCsvTests
             listUnitPrice,
             discountAmount,
             category,
-            amount);
+            amount,
+            "owner@example.com");
 
     /// <summary>The bytes after the byte-order mark, which a reader consumes rather than shows.</summary>
     private static string Text(byte[] written) => new UTF8Encoding(false).GetString(written, 3, written.Length - 3);

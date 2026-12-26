@@ -2,7 +2,13 @@ import { render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { useCategories, useMerchants, usePurchases, useReviewQueue } from '../api/queries'
+import {
+  useCategories,
+  useMerchants,
+  useMyAccount,
+  usePurchases,
+  useReviewQueue,
+} from '../api/queries'
 import type { PurchaseView } from '../api/types'
 import { Home } from './Home'
 
@@ -11,6 +17,7 @@ vi.mock('../api/queries', () => ({
   useReviewQueue: vi.fn(),
   useMerchants: vi.fn(),
   useCategories: vi.fn(),
+  useMyAccount: vi.fn(),
 }))
 
 /** What jsdom can see of the layout: declared rules, not rendered geometry. */
@@ -29,6 +36,9 @@ const purchases: PurchaseView[] = [
     totalSaving: 0,
     savingPercentage: null,
     extractionState: null,
+    recordedBy: 'owner@example.com',
+    isMine: true,
+    alsoRecordedBy: null,
   },
 ]
 
@@ -48,6 +58,7 @@ beforeEach(() => {
   vi.mocked(useReviewQueue).mockReturnValue(query({ data: [] }))
   vi.mocked(useMerchants).mockReturnValue(query({ data: [] }))
   vi.mocked(useCategories).mockReturnValue(query({ data: [] }))
+  vi.mocked(useMyAccount).mockReturnValue(query({}))
 })
 
 function renderHome() {
